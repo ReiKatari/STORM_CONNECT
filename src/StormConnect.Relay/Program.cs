@@ -1,5 +1,9 @@
+using System.Reflection;
 using StormConnect.Protocol;
 using StormConnect.Relay;
+
+var rawVersion = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0, 0);
+var serviceVersion = $"{Math.Max(0, rawVersion.Major)}.{Math.Max(0, rawVersion.Minor)}.{Math.Max(0, rawVersion.Build)}";
 
 var port = ProtocolConstants.DefaultRelayPort;
 var udpPort = ProtocolConstants.DefaultUdpPunchPort;
@@ -23,7 +27,7 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.MapGet("/health", (RelayHub hub) => Results.Ok(new
 {
     service = "STORM CONNECT Relay",
-    version = "1.3.5",
+    version = serviceVersion,
     peersOnline = hub.ActivePeerCount,
     activeSessions = hub.ActiveBridgeCount,
     relayedBytes = hub.TotalRelayedBytes,

@@ -31,6 +31,7 @@ public sealed class DualAuthContext
 {
     public required string HostName { get; init; }
     public required bool AllowUnattended { get; init; }
+    public string SessionFingerprint { get; init; } = string.Empty;
     public required Func<string, Task> SubmitSecretAsync { get; init; }
     public required Action CancelAuth { get; init; }
     public required CancellationToken CompletedToken { get; init; }
@@ -80,6 +81,7 @@ public sealed class ClientSession : IAsyncDisposable
     public SessionPermissions GrantedPermissions { get; private set; } = new();
     public string RemoteHostName { get; private set; } = string.Empty;
     public string RemoteStormId { get; private set; } = string.Empty;
+    public string SessionFingerprint { get; private set; } = string.Empty;
     public IReadOnlyList<MonitorInfo> Monitors { get; private set; } = [];
     public WriteableBitmap? FrameBitmap => _bitmap;
     public bool IsConnected => _channel?.IsConnected == true;
@@ -230,6 +232,7 @@ public sealed class ClientSession : IAsyncDisposable
 
             await rawChannel.SendPacketAsync(PacketType.KeyExchange, crypto.LocalPublicKeyUncompressed, ct: token).ConfigureAwait(false);
             crypto.DeriveKeys(hostKeyPkt.Payload, isInitiator: true);
+            SessionFingerprint = crypto.SessionFingerprint;
 
             _channel = new EncryptedTransportChannel(rawChannel, crypto);
         }
@@ -305,6 +308,7 @@ public sealed class ClientSession : IAsyncDisposable
                         {
                             HostName = RemoteHostName,
                             AllowUnattended = chal.AllowUnattended,
+                            SessionFingerprint = SessionFingerprint,
                             SubmitSecretAsync = SendAuthAsync,
                             CancelAuth = () => { try { _cts?.Cancel(); } catch { } },
                             CompletedToken = authDoneCts.Token
@@ -590,9 +594,6 @@ public sealed class ClientSession : IAsyncDisposable
         var ctrlWs = new ClientWebSocket();
         await ctrlWs.ConnectAsync(new Uri(relayUrl), ct).ConfigureAwait(false);
         await using var ctrlCh = new WebSocketTransportChannel(ctrlWs, ConnectionMode.WssRelay);
-
-        var reg = new RelayRegisterPayload(_localStormId, Environment.MachineName, "Windows", 1, ProtocolConstants.DefaultDirectPort, null);
-        await ctrlCh.SendPacketAsync(PacketType.RelayRegister, FrameCodec.SerializeJson(reg), ct: ct).ConfigureAwait(false);
 
         var conn = new RelayConnectPayload(_localStormId, targetId);
         await ctrlCh.SendPacketAsync(PacketType.RelayConnect, FrameCodec.SerializeJson(conn), ct: ct).ConfigureAwait(false);

@@ -41,6 +41,9 @@ class StormCrypto {
     private val txLock = Any()
     private val rxLock = Any()
 
+    var sessionFingerprint: String = ""
+        private set
+
     val localPublicKeyUncompressed: ByteArray by lazy {
         val pub = keyPair.public as ECPublicKey
         val x = toFixed32(pub.w.affineX)
@@ -77,6 +80,7 @@ class StormCrypto {
         val h2cPrefix = 0x48324301
         ByteBuffer.wrap(txSaltPrefix).order(ByteOrder.BIG_ENDIAN).putInt(if (isInitiator) c2hPrefix else h2cPrefix)
         ByteBuffer.wrap(rxSaltPrefix).order(ByteOrder.BIG_ENDIAN).putInt(if (isInitiator) h2cPrefix else c2hPrefix)
+        sessionFingerprint = computeSasFingerprint(localPublicKeyUncompressed, peerPublicKeyUncompressed)
         sharedSecret.fill(0)
     }
 
@@ -135,6 +139,30 @@ class StormCrypto {
     }
 
     companion object {
+        private fun compareUnsigned(a: ByteArray, b: ByteArray): Int {
+            val minLen = minOf(a.size, b.size)
+            for (i in 0 until minLen) {
+                val va = a[i].toInt() and 0xFF
+                val vb = b[i].toInt() and 0xFF
+                if (va != vb) return va - vb
+            }
+            return a.size - b.size
+        }
+
+        fun computeSasFingerprint(pubA: ByteArray, pubB: ByteArray): String {
+            val aFirst = compareUnsigned(pubA, pubB) <= 0
+            val minPub = if (aFirst) pubA else pubB
+            val maxPub = if (aFirst) pubB else pubA
+            val label = "STORM-CONNECT-SAS-V1".toByteArray(Charsets.US_ASCII)
+            val md = MessageDigest.getInstance("SHA-256")
+            md.update(label)
+            md.update(minPub)
+            md.update(maxPub)
+            val hash = md.digest()
+            fun hex2(idx: Int) = "%02X%02X".format(hash[idx].toInt() and 0xFF, hash[idx + 1].toInt() and 0xFF)
+            return "${hex2(0)}-${hex2(2)}-${hex2(4)}"
+        }
+
         private fun toFixed32(bi: BigInteger): ByteArray {
             val raw = bi.toByteArray()
             return when {

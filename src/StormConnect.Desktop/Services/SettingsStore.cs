@@ -32,11 +32,13 @@ public sealed class AuditLogEntry
 public sealed class AppSettings
 {
     public string StormId { get; set; } = string.Empty;
+    public string RelayOwnerToken { get; set; } = string.Empty;
     public string Language { get; set; } = "auto";
     public string Theme { get; set; } = "MIDNIGHT";
     public string Accent { get; set; } = "Violet";
-    public string FontFamily { get; set; } = "Segoe UI";
+    public string FontFamily { get; set; } = "Century Gothic";
     public double UiScale { get; set; } = 1.0;
+    public bool SidebarCollapsed { get; set; }
 
     public bool AllowIncoming { get; set; } = true;
     public bool EnableUnattendedPassword { get; set; } = true;
@@ -101,26 +103,52 @@ public sealed class SettingsStore
             Current = new AppSettings();
         }
 
+        bool dirty = false;
         if (string.Equals(Current.RelayUrl, "wss://stormgamesworld.ru/connect-relay", StringComparison.OrdinalIgnoreCase))
         {
             Current.RelayUrl = "";
-            Save();
+            dirty = true;
         }
         if (DeviceIdentity.NormalizeId(Current.StormId).Length != 9)
         {
             Current.StormId = GenerateStormId();
-            Save();
+            dirty = true;
         }
         else
         {
             Current.StormId = DeviceIdentity.NormalizeId(Current.StormId);
         }
 
+        if (string.IsNullOrWhiteSpace(Current.RelayOwnerToken))
+        {
+            Current.RelayOwnerToken = GenerateOwnerToken();
+            dirty = true;
+        }
+
+        if (string.Equals(Current.Language, "pt", StringComparison.OrdinalIgnoreCase))
+        {
+            Current.Language = "pt-BR";
+            dirty = true;
+        }
+        else if (string.Equals(Current.Language, "ko", StringComparison.OrdinalIgnoreCase))
+        {
+            Current.Language = "auto";
+            dirty = true;
+        }
+
         if (!ThemeService.Fonts.Any(f => string.Equals(f.DisplayName, Current.FontFamily, StringComparison.OrdinalIgnoreCase)))
         {
             Current.FontFamily = ThemeService.Fonts[0].DisplayName;
-            Save();
+            dirty = true;
         }
+
+        if (dirty) Save();
+    }
+
+    private static string GenerateOwnerToken()
+    {
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
     public bool HasUnattendedPassword =>

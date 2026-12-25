@@ -67,16 +67,17 @@ public static class ThemeService
 
     public static readonly IReadOnlyList<StormFontOption> Fonts =
     [
-        new("Segoe UI", "Segoe UI"),
-        new("Bahnschrift", "Bahnschrift"),
-        new("Calibri", "Calibri"),
-        new("Verdana", "Verdana"),
-        new("Tahoma", "Tahoma"),
-        new("Trebuchet MS", "Trebuchet MS"),
-        new("Candara", "Candara"),
-        new("Georgia", "Georgia"),
-        new("Cascadia Code", "Cascadia Code, Consolas"),
-        new("Consolas", "Consolas")
+        new("Century Gothic", "Century Gothic, Segoe UI"),
+        new("Inter Variable", "pack://application:,,,/Fonts/#Inter, Inter, Century Gothic, Segoe UI"),
+        new("Plus Jakarta Sans", "Plus Jakarta Sans, pack://application:,,,/Fonts/#Inter, Segoe UI"),
+        new("Geist Sans", "pack://application:,,,/Fonts/#Geist, Geist, Segoe UI"),
+        new("Manrope", "pack://application:,,,/Fonts/#Manrope, Manrope, Segoe UI"),
+        new("Outfit", "Outfit, pack://application:,,,/Fonts/#Manrope, Segoe UI"),
+        new("Montserrat", "pack://application:,,,/Fonts/#Montserrat, Montserrat, Segoe UI"),
+        new("Rubik", "pack://application:,,,/Fonts/#Rubik, Rubik, Segoe UI"),
+        new("Rajdhani", "Rajdhani, Bahnschrift, Segoe UI"),
+        new("JetBrains Mono", "pack://application:,,,/Fonts/#JetBrains Mono, JetBrains Mono, Consolas"),
+        new("Cascadia Code", "Cascadia Code, pack://application:,,,/Fonts/#JetBrains Mono, Consolas")
     ];
 
     public static StormThemePalette CurrentTheme { get; private set; } = Themes[0];

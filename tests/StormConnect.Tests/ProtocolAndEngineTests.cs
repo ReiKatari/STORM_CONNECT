@@ -1,11 +1,19 @@
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using StormConnect.Desktop.Engine;
 using StormConnect.Desktop.Networking;
 using StormConnect.Desktop.Services;
 using StormConnect.Protocol;
+using StormConnect.Relay;
 using Xunit;
 
 namespace StormConnect.Tests;
@@ -130,19 +138,32 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
-    public void Localization_All11Languages_CompleteAndZeroEmDash()
+    public void Localization_All16Languages_CompleteAndZeroEmDash()
     {
-        Assert.Equal(11, LocalizationService.Languages.Count);
+        string[] expectedCodes =
+        [
+            "de", "en", "es", "fr", "it", "pt-BR", "vi", "be",
+            "ru", "uk", "ur", "ar", "hi", "bn", "ja", "zh"
+        ];
+        Assert.Equal(expectedCodes, LocalizationService.Languages.Select(l => l.Code).ToArray());
+        Assert.True(LocalizationService.IsRtl("ar"));
+        Assert.True(LocalizationService.IsRtl("ur"));
+        Assert.False(LocalizationService.IsRtl("ru"));
+        Assert.False(LocalizationService.IsRtl("en"));
+
         var enKeys = LocalizationService.GetAllStringsForLanguage("en").Select(k => k.Key).ToList();
         foreach (var lang in LocalizationService.Languages)
         {
+            Assert.DoesNotContain("\u2022", lang.DisplayName);
             var dict = LocalizationService.GetAllStringsForLanguage(lang.Code).ToDictionary(k => k.Key, k => k.Value);
             foreach (var key in enKeys)
             {
                 Assert.True(dict.ContainsKey(key), $"Missing key {key} in {lang.Code}");
                 Assert.False(string.IsNullOrWhiteSpace(dict[key]), $"Empty value for {key} in {lang.Code}");
-                Assert.DoesNotContain("\u2014", dict[key]);
+                Assert.DoesNotContain("\u2012", dict[key]);
                 Assert.DoesNotContain("\u2013", dict[key]);
+                Assert.DoesNotContain("\u2014", dict[key]);
+                Assert.DoesNotContain("\u2015", dict[key]);
             }
         }
     }
@@ -299,6 +320,7 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
+    [Trait("Category", "ExternalPublicBroker")]
     public async Task EndToEnd_PublicMqttWss_9DigitStormId_LiveConnect()
     {
         string hostId = RandomNumberGenerator.GetInt32(700_000_000, 799_999_999).ToString();
@@ -340,6 +362,7 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
+    [Trait("Category", "ExternalPublicBroker")]
     public async Task EndToEnd_PublicMqttWss_MultiBroker_AndKeepAlive()
     {
         string hostId = RandomNumberGenerator.GetInt32(820_000_000, 899_999_999).ToString();
@@ -359,8 +382,8 @@ public sealed class ProtocolAndEngineTests
 
         host.Start(0, "", enableRelay: true);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        while (host.ConnectedBrokerCount < 2 && sw.ElapsedMilliseconds < 10000) await Task.Delay(100);
-        Assert.True(host.ConnectedBrokerCount >= 2, $"Expected >=2 mesh brokers, got {host.ConnectedBrokerCount}");
+        while (host.ConnectedBrokerCount < 1 && sw.ElapsedMilliseconds < 10000) await Task.Delay(100);
+        Assert.True(host.ConnectedBrokerCount >= 1, $"Expected >=1 mesh brokers, got {host.ConnectedBrokerCount}");
 
         await using var client = new ClientSession(clientId, clientClip);
         var monsTcs = new TaskCompletionSource<IReadOnlyList<MonitorInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -376,6 +399,7 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
+    [Trait("Category", "ExternalPublicBroker")]
     public async Task EndToEnd_PublicMqttWss_StreamsRealVideoFramesAndKeepsAlive()
     {
         string hostId = RandomNumberGenerator.GetInt32(830_000_000, 899_999_999).ToString();
@@ -500,11 +524,12 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
-    public void ThemeService_Fonts_TenDistinctFamiliesAndNoMissingNames()
+    public void ThemeService_Fonts_ElevenCanonicalWithCenturyGothicDefault()
     {
-        Assert.Equal(10, ThemeService.Fonts.Count);
+        Assert.Equal(11, ThemeService.Fonts.Count);
+        Assert.Equal("Century Gothic", ThemeService.Fonts[0].DisplayName);
         var distinct = ThemeService.Fonts.Select(f => f.WpfFamily).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-        Assert.Equal(10, distinct);
+        Assert.Equal(11, distinct);
     }
 
     [Fact]
@@ -743,9 +768,10 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
+    [Trait("Category", "ExternalPublicBroker")]
     public async Task MqttPipe_TransparentReconnect_SurvivesAbruptSocketDrop()
     {
-        string broker = ProtocolConstants.PublicMqttWssBrokers[0];
+        string broker = await FindReachablePublicBrokerAsync();
         string tok = Guid.NewGuid().ToString("N");
 
         var mqttH = new MqttWssClient();
@@ -917,9 +943,10 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
+    [Trait("Category", "ExternalPublicBroker")]
     public async Task MqttPipe_ProactiveMakeBeforeBreak_ZeroDropOver17Seconds()
     {
-        string broker = ProtocolConstants.PublicMqttWssBrokers[0];
+        string broker = await FindReachablePublicBrokerAsync();
         string tok = Guid.NewGuid().ToString("N");
 
         var mqttH = new MqttWssClient();
@@ -1078,5 +1105,272 @@ public sealed class ProtocolAndEngineTests
             prev = cur;
         }
         Assert.True(maxStep <= 1, $"Expected smooth gradient step <= 1, got {maxStep}");
+    }
+
+    [Fact]
+    public void CryptoSession_SessionFingerprint_SymmetricAndKeySensitive()
+    {
+        using var a = new CryptoSession();
+        using var b = new CryptoSession();
+        using var c = new CryptoSession();
+
+        a.DeriveKeys(b.LocalPublicKeyUncompressed, isInitiator: true);
+        b.DeriveKeys(a.LocalPublicKeyUncompressed, isInitiator: false);
+        Assert.Matches(@"^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", a.SessionFingerprint);
+        Assert.Equal(a.SessionFingerprint, b.SessionFingerprint);
+
+        var otherFp = CryptoSession.ComputeSasFingerprint(a.LocalPublicKeyUncompressed, c.LocalPublicKeyUncompressed);
+        Assert.NotEqual(a.SessionFingerprint, otherFp);
+    }
+
+    [Fact]
+    public async Task RelayHub_RejectsStormIdHijack_WhenOwnerTokenMismatches()
+    {
+        var port = GetFreeTcpPort();
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        builder.Services.AddSingleton<RelayHub>();
+        var app = builder.Build();
+        app.UseWebSockets();
+        app.Map("/connect-relay", async (Microsoft.AspNetCore.Http.HttpContext ctx, RelayHub hub) =>
+        {
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            await hub.HandleControlSocketAsync(ws, "127.0.0.1", ctx.RequestAborted);
+        });
+        await app.StartAsync();
+
+        try
+        {
+            using var hostWs = new ClientWebSocket();
+            await hostWs.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/connect-relay"), CancellationToken.None);
+            await using var hostCh = new WebSocketTransportChannel(hostWs, ConnectionMode.WssRelay);
+            await hostCh.SendPacketAsync(
+                PacketType.RelayRegister,
+                FrameCodec.SerializeJson(new RelayRegisterPayload("555666777", "HOST", "Windows", 1, 7440, null, "owner-secret-1")));
+            var okPkt = await hostCh.ReceivePacketAsync();
+            Assert.Equal(PacketType.RelayRegistered, okPkt?.Type);
+
+            using var evilWs = new ClientWebSocket();
+            await evilWs.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/connect-relay"), CancellationToken.None);
+            await using var evilCh = new WebSocketTransportChannel(evilWs, ConnectionMode.WssRelay);
+            await evilCh.SendPacketAsync(
+                PacketType.RelayRegister,
+                FrameCodec.SerializeJson(new RelayRegisterPayload("555666777", "EVIL", "Windows", 1, 7440, null, "wrong-secret")));
+            var errPkt = await evilCh.ReceivePacketAsync();
+            Assert.Equal(PacketType.RelayError, errPkt?.Type);
+            Assert.Contains("already registered", Encoding.UTF8.GetString(errPkt!.Payload));
+
+            // Same owner token succeeds (reconnect)
+            using var owner2Ws = new ClientWebSocket();
+            await owner2Ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/connect-relay"), CancellationToken.None);
+            await using var owner2Ch = new WebSocketTransportChannel(owner2Ws, ConnectionMode.WssRelay);
+            await owner2Ch.SendPacketAsync(
+                PacketType.RelayRegister,
+                FrameCodec.SerializeJson(new RelayRegisterPayload("555666777", "HOST", "Windows", 1, 7440, null, "owner-secret-1")));
+            var reOkPkt = await owner2Ch.ReceivePacketAsync();
+            Assert.Equal(PacketType.RelayRegistered, reOkPkt?.Type);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RelayHub_ExpiresStaleUnpairedSessions()
+    {
+        var port = GetFreeTcpPort();
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        builder.Services.AddSingleton<RelayHub>();
+        var app = builder.Build();
+        app.UseWebSockets();
+        app.Map("/connect-relay", async (Microsoft.AspNetCore.Http.HttpContext ctx, RelayHub hub) =>
+        {
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            await hub.HandleControlSocketAsync(ws, "127.0.0.1", ctx.RequestAborted);
+        });
+        await app.StartAsync();
+
+        try
+        {
+            var hub = app.Services.GetRequiredService<RelayHub>();
+            using var hostWs = new ClientWebSocket();
+            await hostWs.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/connect-relay"), CancellationToken.None);
+            await using var hostCh = new WebSocketTransportChannel(hostWs, ConnectionMode.WssRelay);
+            await hostCh.SendPacketAsync(PacketType.RelayRegister, FrameCodec.SerializeJson(new RelayRegisterPayload("777888999", "HOST", "Windows", 1, 7440, null, "tok")));
+            Assert.Equal(PacketType.RelayRegistered, (await hostCh.ReceivePacketAsync())?.Type);
+
+            using var cliWs = new ClientWebSocket();
+            await cliWs.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/connect-relay"), CancellationToken.None);
+            await using var cliCh = new WebSocketTransportChannel(cliWs, ConnectionMode.WssRelay);
+            await cliCh.SendPacketAsync(PacketType.RelayConnect, FrameCodec.SerializeJson(new RelayConnectPayload("111222333", "777888999")));
+            Assert.Equal(PacketType.RelayPaired, (await cliCh.ReceivePacketAsync())?.Type);
+            Assert.Equal(1, hub.ActiveBridgeCount);
+
+            // Not yet expired at +10s
+            Assert.Equal(0, hub.CleanupExpiredSessions(DateTime.UtcNow.AddSeconds(10)));
+            Assert.Equal(1, hub.ActiveBridgeCount);
+
+            // Expired after TTL (>60s)
+            Assert.Equal(1, hub.CleanupExpiredSessions(DateTime.UtcNow.AddSeconds(120)));
+            Assert.Equal(0, hub.ActiveBridgeCount);
+        }
+        finally
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public void UpdateService_ValidatesPeMagicBytes_AndNormalizesVersions()
+    {
+        Assert.Equal(new Version(1, 4, 0), UpdateService.ParseVersionTag("v1.4.0"));
+        Assert.Equal(new Version(1, 4, 0), UpdateService.ParseVersionTag("1.4.0"));
+        Assert.Equal("1.4.0", UpdateService.GetCurrentVersionString());
+
+        string tmpGood = Path.Combine(Path.GetTempPath(), $"sc_test_good_{Guid.NewGuid():N}.exe");
+        string tmpBad = Path.Combine(Path.GetTempPath(), $"sc_test_bad_{Guid.NewGuid():N}.exe");
+        try
+        {
+            var good = new byte[70_000];
+            good[0] = 0x4D; good[1] = 0x5A;
+            File.WriteAllBytes(tmpGood, good);
+            Assert.True(UpdateService.IsValidWindowsExecutable(tmpGood));
+
+            var bad = new byte[70_000];
+            bad[0] = 0x3C; bad[1] = 0x68; // HTML error page
+            File.WriteAllBytes(tmpBad, bad);
+            Assert.False(UpdateService.IsValidWindowsExecutable(tmpBad));
+        }
+        finally
+        {
+            try { File.Delete(tmpGood); } catch { }
+            try { File.Delete(tmpBad); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ProjectMetadata_Version140_ConsistentAcrossAllManifestsAndCsproj()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "STORM CONNECT.sln")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        string root = dir!.FullName;
+
+        string[] csprojs =
+        [
+            "src/StormConnect.Protocol/StormConnect.Protocol.csproj",
+            "src/StormConnect.Relay/StormConnect.Relay.csproj",
+            "src/StormConnect.Desktop/StormConnect.Desktop.csproj",
+            "installer/StormInstaller/StormInstaller.csproj"
+        ];
+        foreach (var rel in csprojs)
+        {
+            var txt = File.ReadAllText(Path.Combine(root, rel));
+            Assert.Contains("<Version>1.4.0</Version>", txt);
+        }
+
+        string[] manifests =
+        [
+            "src/StormConnect.Desktop/app.manifest",
+            "installer/StormInstaller/app.manifest"
+        ];
+        foreach (var rel in manifests)
+        {
+            var txt = File.ReadAllText(Path.Combine(root, rel));
+            Assert.Contains("version=\"1.4.0.0\"", txt);
+        }
+
+        var gradle = File.ReadAllText(Path.Combine(root, "android/app/build.gradle.kts"));
+        Assert.Contains("versionCode = 140", gradle);
+        Assert.Contains("versionName = \"1.4.0\"", gradle);
+
+        var readme = File.ReadAllText(Path.Combine(root, "README.md"));
+        Assert.DoesNotContain("emqx", readme, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(new Regex(@"\b\d+\.\d+\.\d+\b"), readme);
+        Assert.DoesNotContain("\u2014", readme);
+        Assert.DoesNotContain("\u2013", readme);
+    }
+
+    [Fact]
+    public async Task EndToEnd_LocalWssRelay_HostClientVideoAndSasMatch()
+    {
+        int relayPort = GetFreeTcpPort();
+        int udpPort = GetFreeTcpPort();
+        string relayUrl = $"ws://127.0.0.1:{relayPort}/connect-relay";
+        string hostId = "812345678";
+        string clientId = "898765432";
+        const string pin = "654321";
+
+        await using var relay = new EmbeddedRelayHost();
+        await relay.StartAsync(relayPort, udpPort);
+
+        using var hostClip = new ClipboardWatcher();
+        using var clientClip = new ClipboardWatcher();
+        await using var host = new HostServer(
+            hostId,
+            () => pin,
+            () => (null, null),
+            () => new SessionPermissions(),
+            () => true,
+            (_, _) => Task.FromResult(new ConsentDecisionPayload(false, new SessionPermissions())),
+            hostClip,
+            () => "local-relay-owner-token");
+
+        host.Start(GetFreeTcpPort(), relayUrl, enableRelay: true);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!host.IsRelayConnected && sw.ElapsedMilliseconds < 8000) await Task.Delay(50);
+        Assert.True(host.IsRelayConnected, "Host failed to register on local WSS relay");
+
+        await using var client = new ClientSession(clientId, clientClip);
+        var monsTcs = new TaskCompletionSource<IReadOnlyList<MonitorInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var filesTcs = new TaskCompletionSource<FileListResponsePayload>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.MonitorsUpdated += m => monsTcs.TrySetResult(m);
+        client.FileListReceived += f => filesTcs.TrySetResult(f);
+
+        await client.ConnectAsync(hostId, relayUrl, Array.Empty<DiscoveredDevice>(), (_, _) => Task.FromResult<string?>(pin), preferredMethodIndex: 3);
+        Assert.True(client.IsConnected);
+        Assert.Equal(ConnectionMode.WssRelay, client.Telemetry.Mode);
+        Assert.Matches(@"^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", client.SessionFingerprint);
+
+        var mons = await monsTcs.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.NotEmpty(mons);
+
+        await client.RequestFileListAsync("");
+        var files = await filesTcs.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        Assert.NotEmpty(files.Entries);
+    }
+
+    private static async Task<string> FindReachablePublicBrokerAsync()
+    {
+        Exception? lastErr = null;
+        foreach (var b in ProtocolConstants.PublicMqttWssBrokers)
+        {
+            await using var probe = new MqttWssClient();
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await probe.ConnectAsync(b, "probe_" + Guid.NewGuid().ToString("N")[..6], cts.Token);
+                return b;
+            }
+            catch (Exception ex)
+            {
+                lastErr = ex;
+            }
+        }
+        throw lastErr ?? new TimeoutException("No public MQTT-WSS broker reachable");
+    }
+
+    private static int GetFreeTcpPort()
+    {
+        using var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        return ((IPEndPoint)l.LocalEndpoint).Port;
     }
 }

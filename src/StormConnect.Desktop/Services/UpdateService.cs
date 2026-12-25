@@ -120,31 +120,59 @@ public static class UpdateService
         return new UpdateCheckResult(false, curStr, curStr, "", null, null);
     }
 
+    public static bool IsValidWindowsExecutable(string filePath)
+    {
+        try
+        {
+            var info = new FileInfo(filePath);
+            if (!info.Exists || info.Length < 65536) return false;
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            int b0 = fs.ReadByte();
+            int b1 = fs.ReadByte();
+            return b0 == 0x4D && b1 == 0x5A;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static async Task<string> DownloadInstallerAsync(string url, string fileName, IProgress<double> progress, CancellationToken ct)
     {
-        var tempPath = Path.Combine(Path.GetTempPath(), string.IsNullOrWhiteSpace(fileName) ? "STORM_CONNECT_Update_Setup.exe" : fileName);
+        var safeName = string.IsNullOrWhiteSpace(fileName) ? "STORM_CONNECT_Update_Setup.exe" : Path.GetFileName(fileName);
+        var tempPath = Path.Combine(Path.GetTempPath(), safeName);
         using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         long total = resp.Content.Headers.ContentLength ?? -1;
 
-        await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        await using var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
-
-        var buf = new byte[65536];
-        long readTotal = 0;
-        int read;
-        while ((read = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            await dst.WriteAsync(buf.AsMemory(0, read), ct).ConfigureAwait(false);
-            readTotal += read;
-            if (total > 0) progress.Report(readTotal * 100.0 / total);
+            var buf = new byte[65536];
+            long readTotal = 0;
+            int read;
+            while ((read = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+            {
+                await dst.WriteAsync(buf.AsMemory(0, read), ct).ConfigureAwait(false);
+                readTotal += read;
+                if (total > 0) progress.Report(readTotal * 100.0 / total);
+            }
         }
+
+        if (!IsValidWindowsExecutable(tempPath))
+        {
+            try { File.Delete(tempPath); } catch { }
+            throw new InvalidDataException("Downloaded installer failed PE (MZ) integrity validation.");
+        }
+
         progress.Report(100.0);
         return tempPath;
     }
 
     public static void LaunchInstallerAndExit(string installerPath, TrayManager? tray)
     {
+        if (!IsValidWindowsExecutable(installerPath))
+            throw new InvalidDataException("Refusing to launch invalid installer executable.");
         Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true });
         tray?.Dispose();
         System.Windows.Application.Current?.Shutdown();

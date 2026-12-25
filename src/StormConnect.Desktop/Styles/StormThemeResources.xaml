@@ -22,7 +22,7 @@
         <GradientStop Color="#8B5CF6" Offset="0"/>
         <GradientStop Color="#06B6D4" Offset="1"/>
     </LinearGradientBrush>
-    <FontFamily x:Key="ThemeFontFamily">Segoe UI</FontFamily>
+    <FontFamily x:Key="ThemeFontFamily">Century Gothic, Segoe UI</FontFamily>
 
     <!-- Global Base Typography -->
     <Style TargetType="{x:Type TextBlock}">
@@ -269,6 +269,65 @@
                             <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Settings Sub-Tab Button (canonical underline style matching storm-about-tab-canonical.png) -->
+    <Style x:Key="StormSubTabBtn" TargetType="{x:Type RadioButton}">
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextSecondary}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource ThemeFontFamily}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Padding" Value="14,10"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type RadioButton}">
+                    <Grid Background="Transparent">
+                        <Border x:Name="SubTabBd" Padding="{TemplateBinding Padding}" BorderThickness="0,0,0,2.5" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
+                            <Setter TargetName="SubTabBd" Property="BorderBrush" Value="{DynamicResource ThemeAccent}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Rounded Accent Gradient ProgressBar (StormProgressBar) -->
+    <Style x:Key="StormProgressBar" TargetType="{x:Type ProgressBar}">
+        <Setter Property="Height" Value="12"/>
+        <Setter Property="Background" Value="{DynamicResource ThemeInputBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeCardBorder}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemeAccentGradient}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ProgressBar}">
+                    <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+                        <Border CornerRadius="6"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <Grid x:Name="PART_Track" Margin="1">
+                                <Border x:Name="PART_Indicator"
+                                        HorizontalAlignment="Left"
+                                        CornerRadius="5"
+                                        Background="{DynamicResource ThemeAccentGradient}"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

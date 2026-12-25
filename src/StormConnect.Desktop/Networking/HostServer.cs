@@ -17,7 +17,8 @@ public sealed record IncomingConsentRequest(
     string ClientName,
     string RemoteEndpoint,
     ConnectionMode Mode,
-    SessionPermissions ProposedPermissions
+    SessionPermissions ProposedPermissions,
+    string SessionFingerprint = ""
 );
 
 public sealed class HostSessionContext
@@ -44,6 +45,8 @@ public sealed class HostServer : IAsyncDisposable
     private readonly Func<bool> _getAllowIncoming;
     private readonly Func<IncomingConsentRequest, CancellationToken, Task<ConsentDecisionPayload>> _consentPrompt;
     private readonly ClipboardWatcher _clipboard;
+    private readonly Func<string> _getRelayOwnerToken;
+    private readonly string _fallbackRelayOwnerToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -88,7 +91,8 @@ public sealed class HostServer : IAsyncDisposable
         Func<SessionPermissions> getDefaultPermissions,
         Func<bool> getAllowIncoming,
         Func<IncomingConsentRequest, CancellationToken, Task<ConsentDecisionPayload>> consentPrompt,
-        ClipboardWatcher clipboard)
+        ClipboardWatcher clipboard,
+        Func<string>? getRelayOwnerToken = null)
     {
         _stormId = DeviceIdentity.NormalizeId(stormId);
         _getPin = getPin;
@@ -97,6 +101,7 @@ public sealed class HostServer : IAsyncDisposable
         _getAllowIncoming = getAllowIncoming;
         _consentPrompt = consentPrompt;
         _clipboard = clipboard;
+        _getRelayOwnerToken = getRelayOwnerToken ?? (() => _fallbackRelayOwnerToken);
 
         _clipboard.LocalClipboardChanged += OnLocalClipboardChanged;
     }
@@ -277,7 +282,8 @@ public sealed class HostServer : IAsyncDisposable
                     "Windows",
                     DxgiScreenCapturer.GetMonitors().Count(m => m.Index >= 0),
                     _listenPort,
-                    null);
+                    null,
+                    _getRelayOwnerToken());
                 await ch.SendPacketAsync(PacketType.RelayRegister, FrameCodec.SerializeJson(reg), ct: ct).ConfigureAwait(false);
 
                 backoffMs = 1500;
@@ -382,13 +388,14 @@ public sealed class HostServer : IAsyncDisposable
             if (peerKeyPkt is null || peerKeyPkt.Type != PacketType.KeyExchange)
                 return;
             crypto.DeriveKeys(peerKeyPkt.Payload, isInitiator: false);
+            var sessionFingerprint = crypto.SessionFingerprint;
 
             channel = new EncryptedTransportChannel(rawChannel, crypto);
             crypto = null; // Ownership transferred to EncryptedTransportChannel
 
             // 2. Send Hello + AuthChallenge
             var monitors = DxgiScreenCapturer.GetMonitors();
-            var hello = new HelloPayload(_stormId, Environment.MachineName, "Windows", "1.3.5", monitors.Count(m => m.Index >= 0), true);
+            var hello = new HelloPayload(_stormId, Environment.MachineName, "Windows", Services.UpdateService.GetCurrentVersionString(), monitors.Count(m => m.Index >= 0), true);
             await channel.SendPacketAsync(PacketType.Hello, FrameCodec.SerializeJson(hello), ct: ct).ConfigureAwait(false);
 
             var pinSalt = RandomNumberGenerator.GetBytes(16);
@@ -434,7 +441,8 @@ public sealed class HostServer : IAsyncDisposable
                     authReq.ClientName,
                     remoteEndpoint,
                     channel.Mode,
-                    perms), consentCts.Token);
+                    perms,
+                    sessionFingerprint), consentCts.Token);
 
                 var authRxTask = channel.ReceivePacketAsync(ct);
 

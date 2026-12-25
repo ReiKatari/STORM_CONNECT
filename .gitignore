@@ -27,6 +27,7 @@ Files/
 
 # Android / Gradle
 android/.gradle/
+android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
@@ -55,5 +56,6 @@ test_*
 temp_*
 *logcat*
 WORK/
+WORK_PORTABLE_STAGE/
 Payload/
 installer/StormInstaller/Payload/

@@ -43,7 +43,7 @@ public sealed class EmbeddedRelayHost : IAsyncDisposable
         app.MapGet("/health", (RelayHub hub) => Results.Ok(new
         {
             service = "STORM CONNECT Embedded Relay",
-            version = "1.0.0",
+            version = Services.UpdateService.GetCurrentVersionString(),
             peersOnline = hub.ActivePeerCount,
             activeSessions = hub.ActiveBridgeCount,
             relayedBytes = hub.TotalRelayedBytes

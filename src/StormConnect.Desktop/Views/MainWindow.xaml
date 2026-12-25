@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="clr-namespace:StormConnect.Desktop.Controls"
-        Title="STORM CONNECT 1.3.5"
+        Title="STORM CONNECT 1.4.0"
         Width="1480" Height="860"
         MinWidth="1140" MinHeight="680"
         WindowStartupLocation="CenterScreen"
@@ -53,6 +53,7 @@
                 <RowDefinition x:Name="TitleBarRow" Height="40"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition x:Name="FooterRow" Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- ROW 0: Custom Chromeless TitleBar (Law 11 & 13) -->
@@ -60,7 +61,7 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
                         <Image Source="/Assets/app_icon.png" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="TxtWindowTitle" Text="STORM CONNECT 1.3.5" FontSize="12" FontWeight="SemiBold"
+                        <TextBlock x:Name="TxtWindowTitle" Text="STORM CONNECT 1.4.0" FontSize="12" FontWeight="SemiBold"
                                    Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
                     </StackPanel>
 
@@ -90,14 +91,18 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Brand Identity -->
+                    <!-- Brand Identity + Sidebar Toggle -->
                     <Grid Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Image Grid.Column="0" Source="/Assets/app_icon.png" Width="44" Height="44" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0" VerticalAlignment="Center"/>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <Button x:Name="BtnToggleSidebar" Grid.Column="0" Style="{StaticResource StormSecondaryBtn}" Width="38" Height="38" Padding="0" Margin="0,0,12,0" VerticalAlignment="Center" Click="BtnToggleSidebar_Click">
+                            <Path Data="M 2 4 L 14 4 M 2 8 L 14 8 M 2 12 L 14 12" Stroke="{DynamicResource ThemeTextPrimary}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform"/>
+                        </Button>
+                        <Image Grid.Column="1" Source="/Assets/app_icon.png" Width="44" Height="44" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
                             <TextBlock FontSize="22" VerticalAlignment="Center"><Run Text="STORM" Foreground="{DynamicResource ThemeAccent}" FontWeight="Black"/><Run Text=" CONNECT" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold"/></TextBlock>
                             <TextBlock x:Name="TxtSubtitle" Text="High-Speed Multi-Monitor Remote Desktop, File Transfer &amp; Serverless Relay Suite"
                                        FontSize="12" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap"/>
@@ -137,7 +142,7 @@
                 <Border x:Name="SidebarBorder" Grid.Column="0" Background="{DynamicResource ThemeBgSecondary}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="0,0,1,0" Padding="12,14">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Bottom" Margin="4,10,4,0">
-                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                            <Border x:Name="SidebarStatusCard" Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="12,10">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                         <Ellipse x:Name="DotRelayStatus" Width="9" Height="9" Fill="{DynamicResource ThemeSuccess}" Margin="0,0,8,0"/>
@@ -184,6 +189,13 @@
                                 </StackPanel>
                             </RadioButton>
 
+                            <RadioButton x:Name="NavGuide" Style="{StaticResource StormNavBtn}" Checked="Nav_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 2 2.5 C 4.5 2.5 6.5 3.2 8 4.2 C 9.5 3.2 11.5 2.5 14 2.5 L 14 13 C 11.5 13 9.5 13.7 8 14.5 C 6.5 13.7 4.5 13 2 13 Z M 8 4.2 L 8 14.5" Stroke="#38BDF8" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
+                                    <TextBlock x:Name="TxtNavGuide" Text="Guide" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
                             <RadioButton x:Name="NavSettings" Style="{StaticResource StormNavBtn}" Checked="Nav_Checked">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Data="M 8 5 A 3 3 0 1 0 8 11 A 3 3 0 1 0 8 5 M 8 1 L 8 3 M 8 13 L 8 15 M 1 8 L 3 8 M 13 8 L 15 8 M 3 3 L 4.5 4.5 M 11.5 11.5 L 13 13 M 13 3 L 11.5 4.5 M 4.5 11.5 L 3 13" Stroke="#A78BFA" StrokeThickness="1.7" StrokeStartLineCap="Round" Width="16" Height="16" Stretch="Uniform" Margin="0,0,10,0"/>
@@ -212,7 +224,7 @@
                                     <StackPanel>
                                         <TextBlock x:Name="TxtLabelMyId" Text="YOUR STORM ID" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextSecondary}"/>
                                         <WrapPanel Margin="0,8,0,10" VerticalAlignment="Center">
-                                            <TextBlock x:Name="TxtMyStormId" Text="000 000 000" FontSize="28" FontWeight="Black" Foreground="{DynamicResource ThemeAccent}" VerticalAlignment="Center" Margin="0,0,12,4"/>
+                                            <TextBlock x:Name="TxtMyStormId" Text="000 000 000" FlowDirection="LeftToRight" FontSize="28" FontWeight="Black" Foreground="{DynamicResource ThemeAccent}" VerticalAlignment="Center" Margin="0,0,12,4"/>
                                             <Button x:Name="BtnCopyId" Style="{StaticResource StormSecondaryBtn}" Margin="0,0,8,4" Click="BtnCopyId_Click">
                                                 <TextBlock x:Name="TxtBtnCopyId" Text="Copy ID"/>
                                             </Button>
@@ -251,7 +263,7 @@
                                                 <ColumnDefinition Width="10"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBox x:Name="TxtTargetInput" Style="{StaticResource StormInput}" TextChanged="TxtStormId_AutoFormat" KeyDown="TxtTargetInput_KeyDown"/>
+                                            <TextBox x:Name="TxtTargetInput" FlowDirection="LeftToRight" Style="{StaticResource StormInput}" TextChanged="TxtStormId_AutoFormat" KeyDown="TxtTargetInput_KeyDown"/>
                                             <Button Grid.Column="2" x:Name="BtnConnect" Style="{StaticResource StormPrimaryBtn}" MinWidth="142" Click="BtnConnect_Click">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Path Data="M 7 1 L 2 9 L 7 9 L 5 15 L 14 6 L 8 6 Z" Fill="#FFFFFF" Width="14" Height="14" Stretch="Uniform" Margin="0,0,8,0"/>
@@ -307,7 +319,7 @@
                     </ScrollViewer>
 
                     <!-- 2. REMOTE SESSION VIEWER -->
-                    <Grid x:Name="PanelViewer" Visibility="Collapsed">
+                    <Grid x:Name="PanelViewer" Visibility="Collapsed" FlowDirection="LeftToRight">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -485,7 +497,7 @@
                                     <ColumnDefinition Width="260"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="TxtFileTransferStatus" Text="Ready" VerticalAlignment="Center" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                <ProgressBar Grid.Column="2" x:Name="PbFileTransfer" Height="12" Minimum="0" Maximum="100" Value="0"/>
+                                <ProgressBar Grid.Column="2" x:Name="PbFileTransfer" Style="{StaticResource StormProgressBar}" Height="12" Minimum="0" Maximum="100" Value="0"/>
                             </Grid>
                         </Border>
                     </Grid>
@@ -557,10 +569,10 @@
                             <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,14">
                                 <StackPanel>
                                     <TextBlock x:Name="TxtLabelRelayUrl" Text="STORM CONNECT Relay URL (WSS)" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                    <TextBox x:Name="TxtRelayUrl" Style="{StaticResource StormInput}" Margin="0,0,0,12"/>
+                                    <TextBox x:Name="TxtRelayUrl" FlowDirection="LeftToRight" Style="{StaticResource StormInput}" Margin="0,0,0,12"/>
 
                                     <TextBlock x:Name="TxtLabelDirectPort" Text="Direct LAN / TCP Port" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                    <TextBox x:Name="TxtDirectPort" Style="{StaticResource StormInput}" Width="180" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                                    <TextBox x:Name="TxtDirectPort" FlowDirection="LeftToRight" Style="{StaticResource StormInput}" Width="180" HorizontalAlignment="Left" Margin="0,0,0,12"/>
 
                                     <CheckBox x:Name="ChkEnableRelay" Content="Enable Cloud Relay Fallback" IsChecked="True" Margin="0,0,0,14"/>
                                     <Button x:Name="BtnSaveNetwork" Style="{StaticResource StormPrimaryBtn}" HorizontalAlignment="Left" Click="BtnSaveNetwork_Click">
@@ -584,57 +596,213 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- 6. SETTINGS & SECURITY -->
-                    <ScrollViewer x:Name="PanelSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,16,14">
+                    <!-- 6. GUIDE / INSTRUCTIONS -->
+                    <ScrollViewer x:Name="PanelGuide" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,16,14">
                         <StackPanel>
-                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,14">
+                            <TextBlock x:Name="TxtGuideTitle" Text="QUICK START GUIDE" FontSize="13" FontWeight="Black" Foreground="{DynamicResource ThemeAccent}" Margin="0,0,0,12"/>
+
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,10">
                                 <StackPanel>
-                                    <CheckBox x:Name="ChkEnableUnattendedSettings" Content="Enable password login" IsChecked="True" Margin="0,0,0,8" Checked="ChkEnableUnattended_Changed" Unchecked="ChkEnableUnattended_Changed"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <TextBlock x:Name="TxtLabelUnattended" Text="Unattended Access Password" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TxtUnattendedStatusSettings" Text="" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ThemeAccent}" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <WrapPanel Margin="0,0,0,14">
-                                        <PasswordBox x:Name="PwdUnattended" Style="{StaticResource StormPassword}" Width="280" Margin="0,0,8,6"/>
-                                        <Button Style="{StaticResource StormPrimaryBtn}" Margin="0,0,8,6" Click="BtnSaveUnattended_Click">
-                                            <TextBlock x:Name="TxtBtnSavePwd" Text="Save Password" Foreground="#FFFFFF"/>
-                                        </Button>
-                                        <Button Style="{StaticResource StormSecondaryBtn}" Margin="0,0,0,6" Click="BtnClearUnattended_Click">
-                                            <TextBlock x:Name="TxtBtnClearPwd" Text="Clear"/>
-                                        </Button>
-                                    </WrapPanel>
-
-                                    <CheckBox x:Name="ChkPermControl" Content="Allow Mouse &amp; Keyboard Control" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
-                                    <CheckBox x:Name="ChkPermClipboard" Content="Allow Two-Way Clipboard Sync" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
-                                    <CheckBox x:Name="ChkPermFiles" Content="Allow File Transfer" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
-                                    <CheckBox x:Name="ChkPermAudio" Content="Allow Audio Streaming" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
-                                    <CheckBox x:Name="ChkPermSystem" Content="Allow System Actions" IsChecked="True" Margin="0,0,0,14" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
-
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="TxtLabelUiScale" Text="Interface Scale" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                        <Slider x:Name="SliderUiScale" Width="220" Minimum="0.80" Maximum="1.35" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="1.0" ValueChanged="SliderUiScale_ValueChanged"/>
-                                        <TextBlock x:Name="TxtScaleVal" Text="100%" VerticalAlignment="Center" Margin="10,0,0,0" FontWeight="Bold"/>
-                                    </StackPanel>
+                                    <TextBlock x:Name="TxtGuideQuickTitle" Text="" FontSize="14.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtGuideQuickBody" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
-
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtGuideAuthTitle" Text="" FontSize="14.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtGuideAuthBody" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtGuideFilesTitle" Text="" FontSize="14.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtGuideFilesBody" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtGuideRelayTitle" Text="" FontSize="14.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtGuideRelayBody" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
                             <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18">
                                 <StackPanel>
-                                    <TextBlock x:Name="TxtLabelAuditLog" Text="SESSION AUDIT LOG" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,0,8"/>
-                                    <DataGrid x:Name="GridAuditLog" Style="{StaticResource StormDataGrid}" Height="240">
-                                        <DataGrid.Columns>
-                                            <DataGridTextColumn x:Name="ColAuditTime" Header="DATE &amp; TIME" Binding="{Binding TimestampDisplay}" Width="160"/>
-                                            <DataGridTextColumn x:Name="ColAuditPeer" Header="PEER" Binding="{Binding Peer}" Width="170"/>
-                                            <DataGridTextColumn x:Name="ColAuditMode" Header="MODE" Binding="{Binding Mode}" Width="135"/>
-                                            <DataGridTextColumn x:Name="ColAuditAction" Header="EVENT" Binding="{Binding Action}" Width="*"/>
-                                        </DataGrid.Columns>
-                                    </DataGrid>
+                                    <TextBlock x:Name="TxtGuideAndroidTitle" Text="" FontSize="14.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtGuideAndroidBody" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+
+                    <!-- 7. SETTINGS, SECURITY & CANONICAL 3-BLOCK ABOUT -->
+                    <ScrollViewer x:Name="PanelSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,16,14">
+                        <StackPanel>
+                            <!-- Sub-Tab Bar -->
+                            <Border BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="0,0,0,1" Margin="0,0,0,14">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SubTabAppearance" Style="{StaticResource StormSubTabBtn}" IsChecked="True" Checked="SubTabSettings_Checked">
+                                        <TextBlock x:Name="TxtSubTabAppearance" Text="Appearance"/>
+                                    </RadioButton>
+                                    <RadioButton x:Name="SubTabSecurity" Style="{StaticResource StormSubTabBtn}" Checked="SubTabSettings_Checked">
+                                        <TextBlock x:Name="TxtSubTabSecurity" Text="Security"/>
+                                    </RadioButton>
+                                    <RadioButton x:Name="SubTabAbout" Style="{StaticResource StormSubTabBtn}" Checked="SubTabSettings_Checked">
+                                        <TextBlock x:Name="TxtSubTabAbout" Text="About"/>
+                                    </RadioButton>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Sub-Pane: Appearance -->
+                            <StackPanel x:Name="PaneSettingsAppearance">
+                                <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                                            <TextBlock x:Name="TxtLabelUiScale" Text="Interface Scale" VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"/>
+                                            <Slider x:Name="SliderUiScale" Width="260" Minimum="0.80" Maximum="1.35" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="1.0" ValueChanged="SliderUiScale_ValueChanged"/>
+                                            <TextBlock x:Name="TxtScaleVal" Text="100%" VerticalAlignment="Center" Margin="10,0,0,0" FontWeight="Bold"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="TxtAppearanceNote" Text="Use the top header selectors to switch language (16 + Auto), theme (9), accent (13), and font (11) live." FontSize="12.5" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Sub-Pane: Security -->
+                            <StackPanel x:Name="PaneSettingsSecurity" Visibility="Collapsed">
+                                <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <CheckBox x:Name="ChkEnableUnattendedSettings" Content="Enable password login" IsChecked="True" Margin="0,0,0,8" Checked="ChkEnableUnattended_Changed" Unchecked="ChkEnableUnattended_Changed"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <TextBlock x:Name="TxtLabelUnattended" Text="Unattended Access Password" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="TxtUnattendedStatusSettings" Text="" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ThemeAccent}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <WrapPanel Margin="0,0,0,14">
+                                            <PasswordBox x:Name="PwdUnattended" Style="{StaticResource StormPassword}" Width="280" Margin="0,0,8,6"/>
+                                            <Button Style="{StaticResource StormPrimaryBtn}" Margin="0,0,8,6" Click="BtnSaveUnattended_Click">
+                                                <TextBlock x:Name="TxtBtnSavePwd" Text="Save Password" Foreground="#FFFFFF"/>
+                                            </Button>
+                                            <Button Style="{StaticResource StormSecondaryBtn}" Margin="0,0,0,6" Click="BtnClearUnattended_Click">
+                                                <TextBlock x:Name="TxtBtnClearPwd" Text="Clear"/>
+                                            </Button>
+                                        </WrapPanel>
+
+                                        <CheckBox x:Name="ChkPermControl" Content="Allow Mouse &amp; Keyboard Control" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
+                                        <CheckBox x:Name="ChkPermClipboard" Content="Allow Two-Way Clipboard Sync" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
+                                        <CheckBox x:Name="ChkPermFiles" Content="Allow File Transfer" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
+                                        <CheckBox x:Name="ChkPermAudio" Content="Allow Audio Streaming" IsChecked="True" Margin="0,0,0,8" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
+                                        <CheckBox x:Name="ChkPermSystem" Content="Allow System Actions" IsChecked="True" Margin="0,0,0,4" Checked="Perm_Changed" Unchecked="Perm_Changed"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="18">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtLabelAuditLog" Text="SESSION AUDIT LOG" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,0,8"/>
+                                        <DataGrid x:Name="GridAuditLog" Style="{StaticResource StormDataGrid}" Height="240">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn x:Name="ColAuditTime" Header="DATE &amp; TIME" Binding="{Binding TimestampDisplay}" Width="160"/>
+                                                <DataGridTextColumn x:Name="ColAuditPeer" Header="PEER" Binding="{Binding Peer}" Width="170"/>
+                                                <DataGridTextColumn x:Name="ColAuditMode" Header="MODE" Binding="{Binding Mode}" Width="135"/>
+                                                <DataGridTextColumn x:Name="ColAuditAction" Header="EVENT" Binding="{Binding Action}" Width="*"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Sub-Pane: Canonical 3-Block About Tab (Law 66, matches storm-about-tab-canonical.png) -->
+                            <StackPanel x:Name="PaneSettingsAbout" Visibility="Collapsed">
+                                <!-- Block 1: Hero Header Card -->
+                                <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="14" Padding="22" Margin="0,0,0,12">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" ClipToBounds="True" Margin="0,0,18,0" VerticalAlignment="Top">
+                                            <Image Source="/Assets/app_icon.png" Width="64" Height="64" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock FontSize="22" VerticalAlignment="Center"><Run Text="STORM" Foreground="{DynamicResource ThemeAccent}" FontWeight="Black"/><Run Text=" CONNECT" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold"/></TextBlock>
+                                            <TextBlock x:Name="TxtAboutVersion" Text="1.4.0" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ThemeAccent}" Margin="0,2,0,4"/>
+                                            <TextBlock x:Name="TxtAboutDesc" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                                            <WrapPanel>
+                                                <Button x:Name="BtnAboutCheckUpdates" Style="{StaticResource StormPrimaryBtn}" Margin="0,0,10,4" Click="BtnUpdates_Click">
+                                                    <TextBlock x:Name="TxtAboutCheckUpdates" Text="Check Updates" Foreground="#FFFFFF"/>
+                                                </Button>
+                                                <Button x:Name="BtnAboutSgw" Style="{StaticResource StormSecondaryBtn}" Margin="0,0,10,4" Click="BtnAboutSgw_Click">
+                                                    <TextBlock Text="STORM GAMES WORLD"/>
+                                                </Button>
+                                                <Button x:Name="BtnAboutGitHub" Style="{StaticResource StormSecondaryBtn}" Margin="0,0,0,4" Click="BtnAboutGitHub_Click">
+                                                    <TextBlock Text="GitHub"/>
+                                                </Button>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Block 2: Standalone 3x2 KPI Tiles Grid (NO outer card border, NO heading) -->
+                                <UniformGrid Columns="3" Rows="2" Margin="0,0,0,12">
+                                    <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,8,8">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtKpiLabelVersion" Text="Version" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBlock x:Name="TxtKpiValVersion" Text="1.4.0" FontSize="15" FontWeight="Bold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="4,0,4,8">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtKpiLabelPlatform" Text="Platform" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBlock Text="Windows x64" FontSize="15" FontWeight="Bold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="8,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtKpiLabelProtocol" Text="Protocol" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBlock Text="SCON E2EE" FontSize="15" FontWeight="Bold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,8,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtKpiLabelMode" Text="Mode" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBlock x:Name="TxtKpiValMode" Text="Installed" FontSize="15" FontWeight="Bold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="4,0,4,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtKpiLabelEngine" Text="Engine" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBlock Text="DXGI + WSS Mesh" FontSize="15" FontWeight="Bold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="8,0,0,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtKpiLabelAccess" Text="Access" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                            <TextBlock x:Name="TxtKpiValAccess" Text="User" FontSize="15" FontWeight="Bold" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+
+                                <!-- Block 3: Compact Acknowledgments & Ecosystem Card -->
+                                <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="16,13">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtAboutAckTitle" Text="Acknowledgments &amp; Ecosystem" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,4"/>
+                                        <TextBlock x:Name="TxtAboutAckBody" Text="Built with .NET 10, WPF, DXGI, ECDH P-256, AES-256-GCM, WSS Relay and the STORM AURORA FLUID design system." FontSize="12.5" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
+
+            <!-- ROW 3: Global Status Footer -->
+            <Border x:Name="FooterBorder" Grid.Row="3" Background="{DynamicResource ThemeHeaderBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="0,1,0,0" Padding="16,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TxtFooterLeft" Grid.Column="0" Text="STORM CONNECT" FontSize="11.5" Foreground="{DynamicResource ThemeTextSecondary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TxtFooterRight" Grid.Column="1" Text="1.4.0" FontSize="11.5" Foreground="{DynamicResource ThemeTextSecondary}" FlowDirection="LeftToRight" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- MODAL OVERLAYS (All dismissible via ESC) -->
@@ -681,9 +849,9 @@
                 <StackPanel>
                     <TextBlock x:Name="TxtAddDevTitle" Text="Add Device" FontSize="16" FontWeight="Black" Foreground="{DynamicResource ThemeAccent}" Margin="0,0,0,12"/>
                     <TextBox x:Name="TxtAddAlias" Style="{StaticResource StormInput}" Margin="0,0,0,8"/>
-                    <TextBox x:Name="TxtAddStormId" Style="{StaticResource StormInput}" TextChanged="TxtStormId_AutoFormat" Margin="0,0,0,8"/>
-                    <TextBox x:Name="TxtAddHost" Style="{StaticResource StormInput}" Margin="0,0,0,8"/>
-                    <TextBox x:Name="TxtAddMac" Style="{StaticResource StormInput}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="TxtAddStormId" FlowDirection="LeftToRight" Style="{StaticResource StormInput}" TextChanged="TxtStormId_AutoFormat" Margin="0,0,0,8"/>
+                    <TextBox x:Name="TxtAddHost" FlowDirection="LeftToRight" Style="{StaticResource StormInput}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="TxtAddMac" FlowDirection="LeftToRight" Style="{StaticResource StormInput}" Margin="0,0,0,8"/>
                     <TextBox x:Name="TxtAddGroup" Style="{StaticResource StormInput}" Text="" Margin="0,0,0,8"/>
                     <TextBlock x:Name="TxtAddDevPwdLabel" Text="Permanent password (optional)" FontSize="12" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,0,4"/>
                     <PasswordBox x:Name="PwdAddDevicePassword" Style="{StaticResource StormPassword}" Margin="0,0,0,16"/>
@@ -704,30 +872,11 @@
                     <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12">
                         <TextBlock x:Name="TxtUpdateNotes" Text="" FontSize="12.5" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap"/>
                     </ScrollViewer>
-                    <ProgressBar x:Name="PbUpdateDownload" Height="10" Visibility="Collapsed" Minimum="0" Maximum="100" Margin="0,0,0,12"/>
+                    <ProgressBar x:Name="PbUpdateDownload" Style="{StaticResource StormProgressBar}" Height="10" Visibility="Collapsed" Minimum="0" Maximum="100" Margin="0,0,0,12"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Style="{StaticResource StormSecondaryBtn}" Margin="0,0,8,0" Click="BtnUpdateLater_Click"><TextBlock x:Name="TxtUpdateLater" Text="Later"/></Button>
                         <Button x:Name="BtnUpdateInstall" Style="{StaticResource StormPrimaryBtn}" Click="BtnUpdateInstall_Click"><TextBlock x:Name="TxtUpdateInstall" Text="Update" Foreground="#FFFFFF"/></Button>
                     </StackPanel>
-                </StackPanel>
-            </Border>
-        </Grid>
-
-        <Grid x:Name="ModalAbout" Visibility="Collapsed" Background="#B0000000">
-            <Border Width="460" VerticalAlignment="Center" HorizontalAlignment="Center" Background="{DynamicResource ThemeHeaderBg}"
-                    BorderBrush="{DynamicResource ThemeAccent}" BorderThickness="1.5" CornerRadius="14" Padding="26">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                        <Image Source="/Assets/app_icon.png" Width="64" Height="64" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,16,0"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontSize="22"><Run Text="STORM" Foreground="{DynamicResource ThemeAccent}" FontWeight="Black"/><Run Text=" CONNECT" FontWeight="Bold"/></TextBlock>
-                            <TextBlock x:Name="TxtAboutVersion" Text="1.3.5" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
-                    <TextBlock x:Name="TxtAboutDesc" Text="" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}" TextWrapping="Wrap" Margin="0,0,0,18"/>
-                    <Button Style="{StaticResource StormPrimaryBtn}" HorizontalAlignment="Right" Click="BtnAboutClose_Click">
-                        <TextBlock x:Name="TxtAboutClose" Text="Close" Foreground="#FFFFFF"/>
-                    </Button>
                 </StackPanel>
             </Border>
         </Grid>

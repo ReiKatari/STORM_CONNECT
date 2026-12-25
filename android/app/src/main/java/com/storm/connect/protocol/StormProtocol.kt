@@ -32,6 +32,28 @@ object ProtocolConstants {
     const val DEFAULT_LAN_PORT = 7445
     const val DEFAULT_RELAY_URL = ""
     const val FILE_CHUNK_BYTES = 256 * 1024
+    const val MAX_PACKET_PAYLOAD_BYTES = 32 * 1024 * 1024
+}
+
+object SystemActionKind {
+    const val CTRL_ALT_DEL_HINT = 1
+    const val LOCK_WORKSTATION = 2
+    const val OPEN_TASK_MANAGER = 3
+    const val OPEN_RUN_DIALOG = 4
+    const val SEND_WIN_KEY = 5
+    const val SEND_ALT_TAB = 6
+    const val SEND_PRINT_SCREEN = 7
+    const val REQUEST_KEY_FRAME = 8
+    const val MOVE_WINDOW_NEXT_MONITOR = 9
+    const val MOVE_WINDOW_PREV_MONITOR = 10
+    const val ENABLE_AUDIO = 11
+    const val DISABLE_AUDIO = 12
+}
+
+object FileOpKind {
+    const val CREATE_DIRECTORY = 1
+    const val DELETE_PATH = 2
+    const val RENAME_PATH = 3
 }
 
 enum class PacketType(val id: Byte) {
@@ -157,7 +179,7 @@ class TcpTransportChannel(private val socket: Socket, override val modeLabel: St
             val type = PacketType.fromByte(hdr[5]) ?: return null
             var flags = hdr[6]
             val len = bb.getInt(7)
-            if (len < 0 || len > 32 * 1024 * 1024) return null
+            if (len < 0 || len > ProtocolConstants.MAX_PACKET_PAYLOAD_BYTES) return null
             var payload = ByteArray(len)
             if (len > 0) input.readFully(payload)
             if ((flags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt()) != 0) {
@@ -245,7 +267,7 @@ class WsTransportChannel(url: String, override val modeLabel: String = "WssRelay
         val type = PacketType.fromByte(raw[5]) ?: return null
         var flags = raw[6]
         val len = bb.getInt(7)
-        if (len < 0 || ProtocolConstants.WIRE_HEADER_BYTES + len > raw.size) return null
+        if (len < 0 || len > ProtocolConstants.MAX_PACKET_PAYLOAD_BYTES || ProtocolConstants.WIRE_HEADER_BYTES + len > raw.size) return null
         var payload = raw.copyOfRange(ProtocolConstants.WIRE_HEADER_BYTES, ProtocolConstants.WIRE_HEADER_BYTES + len)
         if ((flags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt()) != 0) {
             payload = FrameCodec.decompress(payload)
@@ -285,19 +307,26 @@ class EncryptedTransportChannel(
     }
 
     override suspend fun receivePacket(): SconPacket? {
-        val raw = inner.receivePacket() ?: return null
-        if (raw.type == PacketType.Disconnect && raw.payload.isEmpty()) return raw
+        while (true) {
+            val raw = inner.receivePacket() ?: return null
+            if (raw.type == PacketType.Disconnect && raw.payload.isEmpty()) return raw
+            if (raw.type == PacketType.KeyExchange) continue
 
-        val plainEnv = crypto.decrypt(raw.payload)
-        if (plainEnv.size < 2) return null
-        val innerType = PacketType.fromByte(plainEnv[0]) ?: return null
-        var innerFlags = plainEnv[1]
-        var payload = plainEnv.copyOfRange(2, plainEnv.size)
-        if ((innerFlags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt()) != 0) {
-            payload = FrameCodec.decompress(payload)
-            innerFlags = (innerFlags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt().inv()).toByte()
+            val plainEnv = try {
+                crypto.decrypt(raw.payload)
+            } catch (_: Exception) {
+                continue
+            }
+            if (plainEnv.size < 2) continue
+            val innerType = PacketType.fromByte(plainEnv[0]) ?: continue
+            var innerFlags = plainEnv[1]
+            var payload = plainEnv.copyOfRange(2, plainEnv.size)
+            if ((innerFlags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt()) != 0) {
+                payload = FrameCodec.decompress(payload)
+                innerFlags = (innerFlags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt().inv()).toByte()
+            }
+            return SconPacket(innerType, innerFlags, payload)
         }
-        return SconPacket(innerType, innerFlags, payload)
     }
 
     override fun close() = inner.close()

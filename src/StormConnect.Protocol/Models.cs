@@ -202,7 +202,8 @@ public sealed record RelayRegisterPayload(
     string OsName,
     int MonitorCount,
     int DirectPort,
-    string? PublicUdpEndpoint
+    string? PublicUdpEndpoint,
+    string? OwnerToken = null
 );
 
 public sealed record RelayConnectPayload(

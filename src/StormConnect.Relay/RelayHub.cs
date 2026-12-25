@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
 using StormConnect.Protocol;
 
 namespace StormConnect.Relay;
@@ -9,6 +11,7 @@ public sealed class RelayPeerEntry
 {
     public required string StormId { get; init; }
     public required WebSocketTransportChannel Channel { get; init; }
+    public string? OwnerToken { get; init; }
     public string HostName { get; set; } = string.Empty;
     public string OsName { get; set; } = string.Empty;
     public int MonitorCount { get; set; } = 1;
@@ -24,12 +27,16 @@ public sealed class RelayBridgeSession
     public required string ClientStormId { get; init; }
     public WebSocket? InitiatorSocket { get; set; }
     public WebSocket? TargetSocket { get; set; }
+    public bool InitiatorAttached { get; set; }
+    public bool TargetAttached { get; set; }
     public TaskCompletionSource BothConnected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
 }
 
 public sealed class RelayHub
 {
+    private static readonly TimeSpan UnpairedSessionTtl = TimeSpan.FromSeconds(60);
+
     private readonly ConcurrentDictionary<string, RelayPeerEntry> _peers = new();
     private readonly ConcurrentDictionary<string, RelayBridgeSession> _sessions = new();
     private long _totalRelayedBytes;
@@ -37,6 +44,26 @@ public sealed class RelayHub
     public int ActivePeerCount => _peers.Count;
     public int ActiveBridgeCount => _sessions.Count;
     public long TotalRelayedBytes => Interlocked.Read(ref _totalRelayedBytes);
+
+    public int CleanupExpiredSessions(DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTime.UtcNow;
+        int removed = 0;
+        foreach (var kv in _sessions)
+        {
+            var s = kv.Value;
+            if (!s.BothConnected.Task.IsCompleted && (now - s.CreatedUtc) > UnpairedSessionTtl)
+            {
+                if (_sessions.TryRemove(kv.Key, out var removedSession))
+                {
+                    removed++;
+                    TryCloseSocket(removedSession.InitiatorSocket, "session_expired");
+                    TryCloseSocket(removedSession.TargetSocket, "session_expired");
+                }
+            }
+        }
+        return removed;
+    }
 
     public async Task HandleControlSocketAsync(WebSocket ws, string remoteIp, CancellationToken ct)
     {
@@ -54,13 +81,31 @@ public sealed class RelayHub
                 {
                     case PacketType.RelayRegister:
                     {
+                        CleanupExpiredSessions();
                         var req = FrameCodec.DeserializeJson<RelayRegisterPayload>(pkt.Payload);
                         if (req is null) break;
                         var id = DeviceIdentity.NormalizeId(req.StormId);
                         if (id.Length != 9)
                         {
-                            await channel.SendPacketAsync(PacketType.RelayError, System.Text.Encoding.UTF8.GetBytes("Invalid STORM ID"), ct: ct);
+                            await channel.SendPacketAsync(PacketType.RelayError, Encoding.UTF8.GetBytes("Invalid STORM ID"), ct: ct);
                             break;
+                        }
+
+                        if (_peers.TryGetValue(id, out var existing) &&
+                            !ReferenceEquals(existing.Channel, channel) &&
+                            existing.Channel.IsConnected &&
+                            !string.IsNullOrEmpty(existing.OwnerToken))
+                        {
+                            bool tokenOk = !string.IsNullOrEmpty(req.OwnerToken) &&
+                                           TokensEqual(existing.OwnerToken, req.OwnerToken);
+                            if (!tokenOk)
+                            {
+                                await channel.SendPacketAsync(
+                                    PacketType.RelayError,
+                                    Encoding.UTF8.GetBytes("STORM ID is already registered by another host"),
+                                    ct: ct);
+                                break;
+                            }
                         }
 
                         registeredId = id;
@@ -68,6 +113,7 @@ public sealed class RelayHub
                         {
                             StormId = id,
                             Channel = channel,
+                            OwnerToken = string.IsNullOrWhiteSpace(req.OwnerToken) ? null : req.OwnerToken.Trim(),
                             HostName = req.HostName,
                             OsName = req.OsName,
                             MonitorCount = req.MonitorCount,
@@ -76,12 +122,13 @@ public sealed class RelayHub
                             LastSeenUtc = DateTime.UtcNow
                         };
                         _peers[id] = entry;
-                        await channel.SendPacketAsync(PacketType.RelayRegistered, System.Text.Encoding.UTF8.GetBytes(id), ct: ct);
+                        await channel.SendPacketAsync(PacketType.RelayRegistered, Encoding.UTF8.GetBytes(id), ct: ct);
                         break;
                     }
 
                     case PacketType.RelayConnect:
                     {
+                        CleanupExpiredSessions();
                         var req = FrameCodec.DeserializeJson<RelayConnectPayload>(pkt.Payload);
                         if (req is null) break;
                         var fromId = DeviceIdentity.NormalizeId(req.FromStormId);
@@ -89,7 +136,7 @@ public sealed class RelayHub
 
                         if (!_peers.TryGetValue(targetId, out var targetPeer) || !targetPeer.Channel.IsConnected)
                         {
-                            await channel.SendPacketAsync(PacketType.RelayError, System.Text.Encoding.UTF8.GetBytes($"Peer {targetId} is offline"), ct: ct);
+                            await channel.SendPacketAsync(PacketType.RelayError, Encoding.UTF8.GetBytes($"Peer {targetId} is offline"), ct: ct);
                             break;
                         }
 
@@ -113,6 +160,7 @@ public sealed class RelayHub
 
                     case PacketType.Ping:
                     {
+                        CleanupExpiredSessions();
                         if (registeredId is not null && _peers.TryGetValue(registeredId, out var p))
                             p.LastSeenUtc = DateTime.UtcNow;
                         await channel.SendPacketAsync(PacketType.Pong, pkt.Payload, ct: ct);
@@ -134,6 +182,7 @@ public sealed class RelayHub
 
     public async Task HandleSessionPipeAsync(WebSocket ws, string token, string role, CancellationToken ct)
     {
+        CleanupExpiredSessions();
         if (!_sessions.TryGetValue(token, out var session))
         {
             await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Unknown session token", CancellationToken.None);
@@ -141,12 +190,35 @@ public sealed class RelayHub
         }
 
         bool isInitiator = string.Equals(role, "initiator", StringComparison.OrdinalIgnoreCase);
+        bool isTarget = string.Equals(role, "target", StringComparison.OrdinalIgnoreCase);
+        if (!isInitiator && !isTarget)
+        {
+            await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Invalid session role", CancellationToken.None);
+            return;
+        }
+
+        bool duplicate = false;
         lock (session)
         {
-            if (isInitiator) session.InitiatorSocket = ws;
-            else session.TargetSocket = ws;
-            if (session.InitiatorSocket is not null && session.TargetSocket is not null)
+            if (isInitiator)
+            {
+                if (session.InitiatorAttached) duplicate = true;
+                else { session.InitiatorAttached = true; session.InitiatorSocket = ws; }
+            }
+            else
+            {
+                if (session.TargetAttached) duplicate = true;
+                else { session.TargetAttached = true; session.TargetSocket = ws; }
+            }
+
+            if (!duplicate && session.InitiatorSocket is not null && session.TargetSocket is not null)
                 session.BothConnected.TrySetResult();
+        }
+
+        if (duplicate)
+        {
+            await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, "Role already attached", CancellationToken.None);
+            return;
         }
 
         try
@@ -163,10 +235,23 @@ public sealed class RelayHub
         finally
         {
             _sessions.TryRemove(token, out _);
-            try { if (ws.State == WebSocketState.Open) await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "closed", CancellationToken.None); } catch { }
+            TryCloseSocket(ws, "closed");
             var other = isInitiator ? session.TargetSocket : session.InitiatorSocket;
-            try { if (other is not null && other.State == WebSocketState.Open) await other.CloseAsync(WebSocketCloseStatus.NormalClosure, "peer_closed", CancellationToken.None); } catch { }
+            TryCloseSocket(other, "peer_closed");
         }
+    }
+
+    private static bool TokensEqual(string a, string b)
+    {
+        var ba = Encoding.UTF8.GetBytes(a);
+        var bb = Encoding.UTF8.GetBytes(b);
+        return ba.Length == bb.Length && CryptographicOperations.FixedTimeEquals(ba, bb);
+    }
+
+    private static void TryCloseSocket(WebSocket? socket, string reason)
+    {
+        if (socket is null || socket.State != WebSocketState.Open) return;
+        try { _ = socket.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, CancellationToken.None); } catch { }
     }
 
     private async Task ForwardOpaqueFramesAsync(WebSocket src, WebSocket dst, CancellationToken ct)

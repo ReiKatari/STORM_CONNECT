@@ -1,16 +1,19 @@
-# STORM CONNECT 1.0.0 - Automated Low-CPU Build, Sign & Package Pipeline
+# STORM CONNECT - Automated Low-CPU Build, Sign & Package Pipeline
 $ErrorActionPreference = "Stop"
 
 # Lower process priority to avoid OS lag (Law 24)
 try { [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch {}
 
+$env:STORM_QA_SILENT_BG = "1"
+$env:STORM_TEST_HEADLESS = "1"
+
 $baseDir = $PSScriptRoot
 if (-not $baseDir) { $baseDir = "f:\STORM CONNECT" }
 
-$appVersion = "1.3.5"
+$appVersion = "1.4.0"
 $appDisplayName = "STORM CONNECT"
 $filesDir = Join-Path $baseDir "Files"
-$secretsDir = "F:\STORM ALL PROJECTS\.storm-secrets"
+$secretsDir = if ($env:STORM_SECRETS_DIR -and (Test-Path $env:STORM_SECRETS_DIR)) { $env:STORM_SECRETS_DIR } else { "F:\STORM ALL PROJECTS\.storm-secrets" }
 $desktopProj = Join-Path $baseDir "src\StormConnect.Desktop\StormConnect.Desktop.csproj"
 $installerProj = Join-Path $baseDir "installer\StormInstaller\StormInstaller.csproj"
 $payloadDir = Join-Path $baseDir "installer\StormInstaller\Payload"
@@ -28,7 +31,7 @@ Write-Host "=================================================================" -
 
 # 1. Run Unit & Integration Tests
 Write-Host "[1/6] Running automated test suite..." -ForegroundColor Yellow
-dotnet test $testsProj -c Release -m:4
+dotnet test $testsProj -c Release -m:4 --filter "Category!=ExternalPublicBroker"
 if ($LASTEXITCODE -ne 0) { throw "Unit tests failed!" }
 
 # 2. Locate STORM SERTIFICATE in CurrentUser\My
@@ -82,7 +85,7 @@ if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Compress-Archive -Path "$portableStage\*" -DestinationPath $zipPath -CompressionLevel Optimal -Force
 Remove-Item $portableStage -Recurse -Force
 
-# 5. Build & Sign Unified Dark Windows Installer (STORM_CONNECT_1.0.0_Setup.exe)
+# 5. Build & Sign Unified Dark Windows Installer (STORM_CONNECT_${appVersion}_Setup.exe)
 Write-Host "[4/6] Building Unified Dark Installer..." -ForegroundColor Yellow
 $payloadZip = Join-Path $payloadDir "Payload.zip"
 if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
@@ -102,16 +105,24 @@ if ($signtool -and $certThumb) {
 # Clean temporary payload intermediates
 Remove-Item $payloadDir -Recurse -Force -ErrorAction SilentlyContinue
 
-# 6. Build & Verify Android Release APK
-Write-Host "[5/6] Building Signed Android APK..." -ForegroundColor Yellow
-$env:JAVA_HOME = "C:\Users\ReiKa\.jdks\jdk-21.0.12.1+1"
-$env:ANDROID_HOME = "C:\Users\ReiKa\AppData\Local\Android\Sdk"
-$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+# 6. Build, Test & Verify Android Release APK
+Write-Host "[5/6] Testing & Building Signed Android APK..." -ForegroundColor Yellow
+if (-not $env:JAVA_HOME -or -not (Test-Path $env:JAVA_HOME)) {
+    $discoveredJdk = Get-ChildItem (Join-Path $env:USERPROFILE ".jdks") -Directory -Filter "jdk-21*" -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if ($discoveredJdk) { $env:JAVA_HOME = $discoveredJdk }
+}
+if (-not $env:ANDROID_HOME -or -not (Test-Path $env:ANDROID_HOME)) {
+    $defaultSdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+    if (Test-Path $defaultSdk) { $env:ANDROID_HOME = $defaultSdk }
+    elseif ($env:ANDROID_SDK_ROOT -and (Test-Path $env:ANDROID_SDK_ROOT)) { $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT }
+}
+if ($env:JAVA_HOME) { $env:Path = "$env:JAVA_HOME\bin;$env:Path" }
 
 Push-Location $androidDir
 try {
-    & .\gradlew.bat assembleRelease --max-workers=3 "-Dorg.gradle.priority=low" --no-daemon
-    if ($LASTEXITCODE -ne 0) { throw "Android Gradle build failed!" }
+    & .\gradlew.bat testDebugUnitTest assembleRelease --max-workers=3 "-Dorg.gradle.priority=low" --no-daemon
+    if ($LASTEXITCODE -ne 0) { throw "Android Gradle test/build failed!" }
 } finally {
     Pop-Location
 }
@@ -121,7 +132,9 @@ if (-not (Test-Path $rawApk)) { throw "Release APK not found: $rawApk" }
 $finalApk = Join-Path $filesDir "STORM_CONNECT_${appVersion}.apk"
 Copy-Item $rawApk $finalApk -Force
 
-$apksigner = Get-ChildItem "$env:ANDROID_HOME\build-tools\*\apksigner.bat" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+$apksigner = if ($env:ANDROID_HOME) {
+    Get-ChildItem "$env:ANDROID_HOME\build-tools\*\apksigner.bat" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+} else { $null }
 if ($apksigner) {
     Write-Host "[6/6] Verifying APK signature..." -ForegroundColor Yellow
     & $apksigner verify --verbose $finalApk

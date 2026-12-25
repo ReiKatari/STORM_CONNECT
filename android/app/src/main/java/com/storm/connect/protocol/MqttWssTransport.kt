@@ -1,6 +1,14 @@
 package com.storm.connect.protocol
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -11,18 +19,22 @@ import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
  * RFC 3.1.1 MQTT-over-WebSocket client & chunked SCON pipe matching StormConnect.Protocol.MqttWssClient.
- * Allows Android <-> Windows connections by 9-digit STORM ID with zero private server.
+ * Includes MQTT PINGREQ keepalive, bounded packet assembly, chunk deduplication, and stale TTL cleanup.
  */
 class MqttWssClient {
     private val rxMessages = Channel<Pair<String, ByteArray>>(Channel.UNLIMITED)
     private val connAck = Channel<Boolean>(1)
     private val subAcks = ConcurrentHashMap<Int, kotlinx.coroutines.CompletableDeferred<Boolean>>()
     private val streamBuf = ByteArrayOutputStream()
+    private val keepAliveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pingJob: Job? = null
     private val client = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -70,7 +82,17 @@ class MqttWssClient {
 
         if (!openChan.receive()) return false
         sendConnect(clientId)
-        return connAck.receive()
+        val ok = connAck.receive()
+        if (ok) {
+            pingJob = keepAliveScope.launch {
+                while (isActive && isConnected) {
+                    delay(15_000)
+                    if (!isConnected) break
+                    runCatching { ws.send(byteArrayOf(0xC0.toByte(), 0x00).toByteString(0, 2)) }
+                }
+            }
+        }
+        return ok
     }
 
     private fun parseIncomingBytes(chunk: ByteArray) {
@@ -178,6 +200,8 @@ class MqttWssClient {
 
     fun close() {
         isConnected = false
+        pingJob?.cancel()
+        keepAliveScope.cancel()
         try { ws.close(1000, "bye") } catch (_: Exception) {}
         try { client.dispatcher.executorService.shutdown() } catch (_: Exception) {}
     }
@@ -200,6 +224,12 @@ class MqttWssClient {
     }
 }
 
+private data class ChunkAssembly(
+    val totalLen: Int,
+    val parts: Array<ByteArray?>,
+    val createdMs: Long
+)
+
 class MqttPipeTransportChannel(
     private val mqtt: MqttWssClient,
     sessionToken: String,
@@ -208,12 +238,21 @@ class MqttPipeTransportChannel(
     private val txTopic = if (isInitiator) "sc/v1/p/$sessionToken/c2h" else "sc/v1/p/$sessionToken/h2c"
     private val rxTopic = if (isInitiator) "sc/v1/p/$sessionToken/h2c" else "sc/v1/p/$sessionToken/c2h"
     private var nextMsgId = 1
-    private val assemblies = ConcurrentHashMap<Int, Pair<Int, Array<ByteArray?>>>()
+    private val assemblies = ConcurrentHashMap<Int, ChunkAssembly>()
+    private val recentChunks = Collections.synchronizedSet(
+        Collections.newSetFromMap(object : LinkedHashMap<Long, Boolean>(512, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Boolean>?): Boolean = size > 1024
+        })
+    )
 
     override val modeLabel: String = "WssMesh"
     override val isConnected: Boolean get() = mqtt.isConnected
 
     suspend fun subscribeRx() = mqtt.subscribe(rxTopic)
+
+    private fun cleanupStaleAssemblies(nowMs: Long) {
+        assemblies.entries.removeIf { nowMs - it.value.createdMs > 20_000L }
+    }
 
     override suspend fun sendPacket(type: PacketType, payload: ByteArray, compress: Boolean) {
         var flags: Byte = 0
@@ -246,23 +285,36 @@ class MqttPipeTransportChannel(
             val (topic, buf) = mqtt.readMessage() ?: return null
             if (topic != rxTopic || buf.size < 12) continue
 
+            val nowMs = System.currentTimeMillis()
+            cleanupStaleAssemblies(nowMs)
+
             val bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
             val msgId = bb.getInt(0)
             val partIdx = bb.getShort(4).toInt() and 0xFFFF
             val partCount = bb.getShort(6).toInt() and 0xFFFF
             val totalLen = bb.getInt(8)
-            if (partCount == 0 || partIdx >= partCount || totalLen <= 0) continue
+            val maxAllowed = ProtocolConstants.MAX_PACKET_PAYLOAD_BYTES + ProtocolConstants.WIRE_HEADER_BYTES
+            if (partCount == 0 || partCount > 4096 || partIdx >= partCount || totalLen <= 0 || totalLen > maxAllowed) continue
+
+            val dedupKey = (msgId.toLong() shl 16) or partIdx.toLong()
+            if (!recentChunks.add(dedupKey)) continue
 
             val fullRaw: ByteArray? = if (partCount == 1) {
                 buf.copyOfRange(12, buf.size)
             } else {
-                val entry = assemblies.getOrPut(msgId) { totalLen to arrayOfNulls<ByteArray>(partCount) }
-                entry.second[partIdx] = buf.copyOfRange(12, buf.size)
-                if (entry.second.all { it != null }) {
+                val entry = assemblies.getOrPut(msgId) {
+                    ChunkAssembly(totalLen, arrayOfNulls(partCount), nowMs)
+                }
+                if (entry.parts.size != partCount || entry.totalLen != totalLen) {
+                    assemblies.remove(msgId)
+                    continue
+                }
+                entry.parts[partIdx] = buf.copyOfRange(12, buf.size)
+                if (entry.parts.all { it != null }) {
                     assemblies.remove(msgId)
                     ByteArray(totalLen).also { dst ->
                         var pos = 0
-                        for (slice in entry.second) {
+                        for (slice in entry.parts) {
                             val s = slice!!
                             val c = minOf(s.size, totalLen - pos)
                             System.arraycopy(s, 0, dst, pos, c)
@@ -278,7 +330,7 @@ class MqttPipeTransportChannel(
             val type = PacketType.fromByte(fullRaw[5]) ?: continue
             var flags = fullRaw[6]
             val len = hdr.getInt(7)
-            if (len < 0 || ProtocolConstants.WIRE_HEADER_BYTES + len > fullRaw.size) continue
+            if (len < 0 || len > ProtocolConstants.MAX_PACKET_PAYLOAD_BYTES || ProtocolConstants.WIRE_HEADER_BYTES + len > fullRaw.size) continue
             var payload = fullRaw.copyOfRange(ProtocolConstants.WIRE_HEADER_BYTES, ProtocolConstants.WIRE_HEADER_BYTES + len)
             if ((flags.toInt() and ProtocolConstants.FLAG_COMPRESSED.toInt()) != 0) {
                 payload = FrameCodec.decompress(payload)

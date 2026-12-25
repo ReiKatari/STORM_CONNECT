@@ -6,18 +6,19 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <NoWarn>WFO1000</NoWarn>
+    <NoWarn>$(NoWarn);WFO1000;SYSLIB0057</NoWarn>
     <ApplicationIcon>..\..\AppIcon.ico</ApplicationIcon>
-    <AssemblyName>STORM_CONNECT_1.3.5_Setup</AssemblyName>
-    <Version>1.3.5</Version>
-    <AssemblyVersion>1.3.5.0</AssemblyVersion>
-    <FileVersion>1.3.5.0</FileVersion>
+    <AssemblyName>STORM_CONNECT_1.4.0_Setup</AssemblyName>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
     <AssemblyTitle>STORM CONNECT</AssemblyTitle>
     <Product>STORM CONNECT</Product>
     <Title>STORM CONNECT</Title>
     <Description>STORM CONNECT</Description>
     <Company>STORM TEAM</Company>
     <Authors>STORM TEAM</Authors>
+    <Copyright>Copyright (c) 2026 STORM TEAM. All rights reserved.</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
@@ -27,10 +28,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Payload\Payload.zip" Link="Payload\Payload.zip" Condition="Exists('Payload\Payload.zip')" />
-    <EmbeddedResource Include="..\..\AppIcon.ico" Link="Resources\AppIcon.ico" />
-    <EmbeddedResource Include="..\..\Assets\app_icon.png" Link="Resources\app_icon.png" />
-    <EmbeddedResource Include="Payload\STORM_SERTIFICATE.cer" Link="Resources\STORM_SERTIFICATE.cer" Condition="Exists('Payload\STORM_SERTIFICATE.cer')" />
+    <EmbeddedResource Include="Payload\Payload.zip" Link="Payload.zip" Condition="Exists('Payload\Payload.zip')" />
+    <EmbeddedResource Include="..\..\Assets\fonts\ttf\*.ttf" />
+    <EmbeddedResource Include="..\..\AppIcon.ico" Link="app.ico" Condition="Exists('..\..\AppIcon.ico')" />
+    <EmbeddedResource Include="..\..\Assets\app_icon.png" Link="app_icon.png" Condition="Exists('..\..\Assets\app_icon.png')" />
+    <EmbeddedResource Include="Payload\STORM_SERTIFICATE.cer" Link="STORM_SERTIFICATE.cer" Condition="Exists('Payload\STORM_SERTIFICATE.cer')" />
   </ItemGroup>
 
 </Project>

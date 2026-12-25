@@ -23,6 +23,7 @@ public sealed class CryptoSession : IDisposable
 
     public bool IsEstablished => _txKey is not null && _rxKey is not null;
     public byte[] LocalPublicKeyUncompressed { get; }
+    public string SessionFingerprint { get; private set; } = string.Empty;
 
     public CryptoSession()
     {
@@ -66,7 +67,25 @@ public sealed class CryptoSession : IDisposable
 
         BinaryPrimitives.WriteUInt32BigEndian(_txSaltPrefix, isInitiator ? 0x43324801u : 0x48324301u);
         BinaryPrimitives.WriteUInt32BigEndian(_rxSaltPrefix, isInitiator ? 0x48324301u : 0x43324801u);
+        SessionFingerprint = ComputeSasFingerprint(LocalPublicKeyUncompressed, peerPublicKeyUncompressed);
         Array.Clear(sharedSecret);
+    }
+
+    public static string ComputeSasFingerprint(ReadOnlySpan<byte> pubA, ReadOnlySpan<byte> pubB)
+    {
+        bool aFirst = pubA.SequenceCompareTo(pubB) <= 0;
+        var minPub = aFirst ? pubA : pubB;
+        var maxPub = aFirst ? pubB : pubA;
+
+        var label = Encoding.ASCII.GetBytes("STORM-CONNECT-SAS-V1");
+        var buf = new byte[label.Length + minPub.Length + maxPub.Length];
+        label.CopyTo(buf, 0);
+        minPub.CopyTo(buf.AsSpan(label.Length));
+        maxPub.CopyTo(buf.AsSpan(label.Length + minPub.Length));
+
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(buf, hash);
+        return $"{Convert.ToHexString(hash[0..2])}-{Convert.ToHexString(hash[2..4])}-{Convert.ToHexString(hash[4..6])}";
     }
 
     public byte[] Encrypt(ReadOnlySpan<byte> plaintext)

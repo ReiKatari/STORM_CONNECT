@@ -21,8 +21,8 @@ android {
         applicationId = "com.storm.connect"
         minSdk = 26
         targetSdk = 36
-        versionCode = 135
-        versionName = "1.3.5"
+        versionCode = 140
+        versionName = "1.4.0"
     }
 
     signingConfigs {
@@ -42,8 +42,16 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("stormUnifiedRelease")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            val stormCfg = signingConfigs.getByName("stormUnifiedRelease")
+            if (stormCfg.storeFile != null) {
+                signingConfig = stormCfg
+            }
         }
     }
 
@@ -55,6 +63,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -63,4 +75,5 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private int _currentQuality = 75;
     private bool _audioEnabled = true;
     private bool _isFullscreen;
+    private bool _sidebarCollapsed;
     private bool _initializingUi = true;
     private bool _formattingStormId;
     private bool _suppressMonitorSelect;
@@ -117,9 +118,7 @@ public partial class MainWindow : Window
 
     private void InitializeSelectors()
     {
-        CmbLang.ItemsSource = LocalizationService.Languages;
-        CmbLang.SelectedItem = LocalizationService.Languages.FirstOrDefault(l => l.Code == LocalizationService.CurrentLanguage)
-                               ?? LocalizationService.Languages[0];
+        RebuildLanguageCombo();
 
         CmbTheme.ItemsSource = ThemeService.Themes;
         CmbTheme.SelectedItem = ThemeService.CurrentTheme;
@@ -131,12 +130,39 @@ public partial class MainWindow : Window
         CmbFont.SelectedItem = ThemeService.CurrentFont;
     }
 
+    private void RebuildLanguageCombo()
+    {
+        bool prev = _initializingUi;
+        _initializingUi = true;
+        try
+        {
+            string osCode = LocalizationService.DetectSystemLanguage();
+            string osLabel = $"{LocalizationService.T("AutoOsLang")} - {LocalizationService.GetEndonym(osCode)}";
+            var options = new List<LanguageOption>(LocalizationService.Languages.Count + 1)
+            {
+                new("auto", osLabel)
+            };
+            options.AddRange(LocalizationService.Languages);
+            CmbLang.ItemsSource = options;
+            string cfg = App.Settings.Current.Language;
+            CmbLang.SelectedItem = options.FirstOrDefault(l => string.Equals(l.Code, cfg, StringComparison.OrdinalIgnoreCase))
+                                   ?? options[0];
+        }
+        finally
+        {
+            _initializingUi = prev;
+        }
+    }
+
     private void InitializeTrayAndServices()
     {
         var s = App.Settings.Current;
+        string ver = UpdateService.GetCurrentVersionString();
         TxtMyStormId.Text = DeviceIdentity.FormatId(s.StormId);
-        TxtWindowTitle.Text = $"STORM CONNECT {UpdateService.GetCurrentVersionString()}";
-        TxtAboutVersion.Text = UpdateService.GetCurrentVersionString();
+        TxtWindowTitle.Text = $"STORM CONNECT {ver}";
+        TxtAboutVersion.Text = ver;
+        TxtKpiValVersion.Text = ver;
+        TxtFooterRight.Text = $"{DateTime.Now:dd.MM.yyyy}  |  {ver}";
 
         _tray = new TrayManager(
             onRestore: () => Dispatcher.Invoke(() =>
@@ -149,7 +175,7 @@ public partial class MainWindow : Window
             {
                 Show();
                 Activate();
-                ModalAbout.Visibility = Visibility.Visible;
+                OpenAboutSubTab();
             }),
             onExit: () => Dispatcher.Invoke(ShutdownCompletely));
 
@@ -167,12 +193,14 @@ public partial class MainWindow : Window
             },
             () => App.Settings.Current.AllowIncoming,
             PromptHostConsentAsync,
-            _clipboardWatcher);
+            _clipboardWatcher,
+            () => App.Settings.Current.RelayOwnerToken);
 
         _hostServer.RelayStatusChanged += online => Dispatcher.Invoke(() => UpdateRelayBadge(online));
         _hostServer.ClientConnected += ctx => Dispatcher.Invoke(() =>
         {
             TxtActiveGuestsBadge.Text = $"{LocalizationService.T("ActiveIncoming")}: {_hostServer.ActiveClientCount}";
+            UpdateFooterLeft();
             App.Settings.AddAudit($"{ctx.ClientName} ({ctx.ClientStormId})", ctx.Mode.ToString(), "IncomingConnected");
             RefreshAuditGrid();
             _tray?.ShowBalloon("STORM CONNECT", $"{ctx.ClientName} ({LocalizationService.LocalizeMode(ctx.Mode)})");
@@ -180,6 +208,7 @@ public partial class MainWindow : Window
         _hostServer.ClientDisconnected += _ => Dispatcher.Invoke(() =>
         {
             TxtActiveGuestsBadge.Text = $"{LocalizationService.T("ActiveIncoming")}: {_hostServer.ActiveClientCount}";
+            UpdateFooterLeft();
         });
         _hostServer.ChatReceived += msg => Dispatcher.Invoke(() => AppendChatMessage(msg));
         _hostServer.Start(s.DirectPort, s.RelayUrl, s.EnableRelay);
@@ -261,6 +290,53 @@ public partial class MainWindow : Window
         UiScaleTransform.ScaleX = SliderUiScale.Value;
         UiScaleTransform.ScaleY = SliderUiScale.Value;
         TxtScaleVal.Text = $"{Math.Round(SliderUiScale.Value * 100)}%";
+        ApplySidebarState(s.SidebarCollapsed);
+    }
+
+    private void ApplySidebarState(bool collapsed)
+    {
+        _sidebarCollapsed = collapsed;
+        SidebarCol.Width = new GridLength(collapsed ? 64 : 232);
+        var labelVis = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        TxtNavDashboard.Visibility = labelVis;
+        TxtNavViewer.Visibility = labelVis;
+        TxtNavFiles.Visibility = labelVis;
+        TxtNavAddressBook.Visibility = labelVis;
+        TxtNavNetwork.Visibility = labelVis;
+        TxtNavGuide.Visibility = labelVis;
+        TxtNavSettings.Visibility = labelVis;
+        SidebarStatusCard.Visibility = labelVis;
+    }
+
+    private void BtnToggleSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        bool next = !_sidebarCollapsed;
+        ApplySidebarState(next);
+        App.Settings.Current.SidebarCollapsed = next;
+        App.Settings.Save();
+    }
+
+    private void UpdateFooterLeft()
+    {
+        string mode = App.Settings.IsPortable ? LocalizationService.T("AboutModePortable") : LocalizationService.T("AboutModeInstalled");
+        TxtFooterLeft.Text = $"STORM CONNECT  |  {mode}  |  {LocalizationService.T("ActiveIncoming")}: {_hostServer?.ActiveClientCount ?? 0}";
+    }
+
+    private void OpenAboutSubTab()
+    {
+        NavSettings.IsChecked = true;
+        SubTabAbout.IsChecked = true;
+    }
+
+    private static bool IsProcessElevated()
+    {
+        try
+        {
+            using var id = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return new System.Security.Principal.WindowsPrincipal(id)
+                .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch { return false; }
     }
 
     private void UpdateUnattendedStatusUi()
@@ -278,9 +354,13 @@ public partial class MainWindow : Window
         bool prevInit = _initializingUi;
         _initializingUi = true;
 
+        FlowDirection = LocalizationService.IsRtl() ? System.Windows.FlowDirection.RightToLeft : System.Windows.FlowDirection.LeftToRight;
+        RebuildLanguageCombo();
+
         TxtSubtitle.Text = T("AppSubtitle");
         TxtBtnUpdates.Text = T("CheckUpdates");
         TxtBtnAbout.Text = T("About");
+        BtnToggleSidebar.ToolTip = T("TipToggleSidebar");
         CmbLang.ToolTip = T("TipLang");
         CmbTheme.ToolTip = T("TipTheme");
         CmbAccent.ToolTip = T("TipAccent");
@@ -293,7 +373,38 @@ public partial class MainWindow : Window
         TxtNavFiles.Text = T("NavFiles");
         TxtNavAddressBook.Text = T("NavAddressBook");
         TxtNavNetwork.Text = T("NavNetwork");
+        TxtNavGuide.Text = T("NavGuide");
         TxtNavSettings.Text = T("NavSettings");
+
+        TxtGuideTitle.Text = T("GuideTitle");
+        TxtGuideQuickTitle.Text = T("GuideQuickTitle");
+        TxtGuideQuickBody.Text = T("GuideQuickBody");
+        TxtGuideAuthTitle.Text = T("GuideAuthTitle");
+        TxtGuideAuthBody.Text = T("GuideAuthBody");
+        TxtGuideFilesTitle.Text = T("GuideFilesTitle");
+        TxtGuideFilesBody.Text = T("GuideFilesBody");
+        TxtGuideRelayTitle.Text = T("GuideRelayTitle");
+        TxtGuideRelayBody.Text = T("GuideRelayBody");
+        TxtGuideAndroidTitle.Text = T("GuideAndroidTitle");
+        TxtGuideAndroidBody.Text = T("GuideAndroidBody");
+
+        TxtSubTabAppearance.Text = T("SubTabAppearance");
+        TxtSubTabSecurity.Text = T("SubTabSecurity");
+        TxtSubTabAbout.Text = T("SubTabAbout");
+        TxtAppearanceNote.Text = T("AppearanceNote");
+        TxtAboutCheckUpdates.Text = T("CheckUpdates");
+        TxtKpiLabelVersion.Text = T("AboutKpiVersion");
+        TxtKpiLabelPlatform.Text = T("AboutKpiPlatform");
+        TxtKpiLabelProtocol.Text = T("AboutKpiProtocol");
+        TxtKpiLabelMode.Text = T("AboutKpiMode");
+        TxtKpiLabelEngine.Text = T("AboutKpiEngine");
+        TxtKpiLabelAccess.Text = T("AboutKpiAccess");
+        TxtKpiValMode.Text = App.Settings.IsPortable ? T("AboutModePortable") : T("AboutModeInstalled");
+        TxtKpiValAccess.Text = IsProcessElevated() ? T("AboutAccessAdmin") : T("AboutAccessUser");
+        TxtAboutAckTitle.Text = T("AboutAckTitle");
+        TxtAboutAckBody.Text = T("AboutAckBody");
+        UpdateFooterLeft();
+        TxtFooterRight.Text = $"{DateTime.Now:dd.MM.yyyy}  |  {UpdateService.GetCurrentVersionString()}";
 
         TxtLabelMyId.Text = T("MyStormId");
         TxtBtnCopyId.Text = T("CopyId");
@@ -432,7 +543,6 @@ public partial class MainWindow : Window
         TxtUpdateInstall.Text = T("UpdateBtn");
         TxtUpdateLater.Text = T("LaterBtn");
         TxtAboutDesc.Text = T("AboutDesc");
-        TxtAboutClose.Text = T("Close");
 
         UpdateRelayBadge(_hostServer?.IsRelayConnected == true);
         TxtActiveGuestsBadge.Text = $"{T("ActiveIncoming")}: {_hostServer?.ActiveClientCount ?? 0}";
@@ -566,7 +676,8 @@ public partial class MainWindow : Window
             BadgeRtt.Text = $"{LocalizationService.T("LabelRtt")}: {tel.RttMs} {LocalizationService.T("UnitMs")}";
             BadgeMbps.Text = $"{tel.BandwidthMbps:0.##} {LocalizationService.T("UnitMbps")}";
             BadgeSavings.Text = $"{LocalizationService.T("LabelDelta")}: {tel.TileSavingsPercent:0.#}%";
-            TxtViewerHud.Text = $"{LocalizationService.LocalizeMode(tel.Mode)} | {tel.FrameWidth}x{tel.FrameHeight} | {tel.Fps:0.#} {LocalizationService.T("LabelFps")} | {tel.RttMs} {LocalizationService.T("UnitMs")}";
+            string sasPart = !string.IsNullOrWhiteSpace(_clientSession?.SessionFingerprint) ? $" | SAS: {_clientSession.SessionFingerprint}" : string.Empty;
+            TxtViewerHud.Text = $"{LocalizationService.LocalizeMode(tel.Mode)} | {tel.FrameWidth}x{tel.FrameHeight} | {tel.Fps:0.#} {LocalizationService.T("LabelFps")} | {tel.RttMs} {LocalizationService.T("UnitMs")}{sasPart}";
             TxtFullscreenHud.Text = TxtViewerHud.Text;
             TelemetryChart.PushSample(tel.Fps, tel.BandwidthMbps);
             if (_clientSession is not null && _clientSession.FramesReceivedCount == 0 && ViewerEmptyState.Visibility == Visibility.Visible)
@@ -663,7 +774,10 @@ public partial class MainWindow : Window
             var tcs = new TaskCompletionSource<ConsentDecisionPayload>();
             _consentTcs = tcs;
 
-            TxtConsentDetails.Text = $"{req.ClientName} ({DeviceIdentity.FormatId(req.ClientStormId)})\n{req.RemoteEndpoint} [{LocalizationService.LocalizeMode(req.Mode)}]";
+            string sasLine = !string.IsNullOrWhiteSpace(req.SessionFingerprint)
+                ? $"\n{LocalizationService.T("SasFingerprintLabel")}: {req.SessionFingerprint}"
+                : string.Empty;
+            TxtConsentDetails.Text = $"{req.ClientName} ({DeviceIdentity.FormatId(req.ClientStormId)})\n{req.RemoteEndpoint} [{LocalizationService.LocalizeMode(req.Mode)}]{sasLine}";
             ChkConsentControl.IsChecked = req.ProposedPermissions.AllowControl;
             ChkConsentClipboard.IsChecked = req.ProposedPermissions.AllowClipboard;
             ChkConsentFiles.IsChecked = req.ProposedPermissions.AllowFileTransfer;
@@ -688,6 +802,9 @@ public partial class MainWindow : Window
         return Dispatcher.InvokeAsync(() =>
         {
             _activeDualAuth = ctx;
+            TxtAuthMsg.Text = !string.IsNullOrWhiteSpace(ctx.SessionFingerprint)
+                ? $"{LocalizationService.T("AuthPromptMsg")}\n{LocalizationService.T("SasFingerprintLabel")}: {ctx.SessionFingerprint}"
+                : LocalizationService.T("AuthPromptMsg");
             TxtAuthError.Text = string.Empty;
             TxtAuthError.Visibility = Visibility.Collapsed;
             PwdRemoteAuth.Password = string.Empty;
@@ -728,7 +845,16 @@ public partial class MainWindow : Window
         PanelFiles.Visibility = NavFiles.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelAddressBook.Visibility = NavAddressBook.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelNetwork.Visibility = NavNetwork.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelGuide.Visibility = NavGuide.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SubTabSettings_Checked(object sender, RoutedEventArgs e)
+    {
+        if (PaneSettingsAppearance is null) return;
+        PaneSettingsAppearance.Visibility = SubTabAppearance.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PaneSettingsSecurity.Visibility = SubTabSecurity.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PaneSettingsAbout.Visibility = SubTabAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -761,7 +887,6 @@ public partial class MainWindow : Window
         }
         if (e.Key == Key.Escape)
         {
-            if (ModalAbout.Visibility == Visibility.Visible) { ModalAbout.Visibility = Visibility.Collapsed; e.Handled = true; return; }
             if (ModalUpdate.Visibility == Visibility.Visible) { ModalUpdate.Visibility = Visibility.Collapsed; e.Handled = true; return; }
             if (ModalAddDevice.Visibility == Visibility.Visible) { ModalAddDevice.Visibility = Visibility.Collapsed; e.Handled = true; return; }
             if (ModalAuth.Visibility == Visibility.Visible)
@@ -1135,6 +1260,7 @@ public partial class MainWindow : Window
             TitleBarRow.Height = new GridLength(0);
             TitleBarBorder.Visibility = Visibility.Collapsed;
             TopHeaderBorder.Visibility = Visibility.Collapsed;
+            FooterBorder.Visibility = Visibility.Collapsed;
             SidebarCol.Width = new GridLength(0);
             SidebarBorder.Visibility = Visibility.Collapsed;
             MainContentGrid.Margin = new Thickness(0);
@@ -1149,7 +1275,8 @@ public partial class MainWindow : Window
             TitleBarRow.Height = new GridLength(40);
             TitleBarBorder.Visibility = Visibility.Visible;
             TopHeaderBorder.Visibility = Visibility.Visible;
-            SidebarCol.Width = new GridLength(232);
+            FooterBorder.Visibility = Visibility.Visible;
+            SidebarCol.Width = new GridLength(_sidebarCollapsed ? 64 : 232);
             SidebarBorder.Visibility = Visibility.Visible;
             MainContentGrid.Margin = new Thickness(16);
             ViewerToolbarBorder.Visibility = Visibility.Visible;
@@ -1615,8 +1742,17 @@ public partial class MainWindow : Window
         ModalUpdate.Visibility = Visibility.Collapsed;
     }
 
-    private void BtnAbout_Click(object sender, RoutedEventArgs e) => ModalAbout.Visibility = Visibility.Visible;
-    private void BtnAboutClose_Click(object sender, RoutedEventArgs e) => ModalAbout.Visibility = Visibility.Collapsed;
+    private void BtnAbout_Click(object sender, RoutedEventArgs e) => OpenAboutSubTab();
+
+    private void BtnAboutSgw_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://stormgamesworld.ru/programs?repo=STORM_CONNECT") { UseShellExecute = true }); } catch { }
+    }
+
+    private void BtnAboutGitHub_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/ReiKatari/STORM_CONNECT") { UseShellExecute = true }); } catch { }
+    }
     #endregion
 
     #region Native DWM & UIPI Helpers
