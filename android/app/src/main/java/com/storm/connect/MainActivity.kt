@@ -2,6 +2,7 @@ package com.storm.connect
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.GameManager
 import android.app.GameState
@@ -23,13 +24,18 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -41,6 +47,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -56,6 +63,8 @@ import com.storm.connect.engine.RemoteSessionClient
 import com.storm.connect.protocol.FileOpKind
 import com.storm.connect.protocol.ProtocolConstants
 import com.storm.connect.protocol.SystemActionKind
+import com.storm.connect.ui.StormAccent
+import com.storm.connect.ui.StormTheme
 import com.storm.connect.ui.StormUiCatalog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +79,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.abs
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
@@ -84,9 +94,14 @@ class MainActivity : AppCompatActivity() {
     private var currentThemeIdx = 0
     private var currentAccentIdx = 0
     private var currentFontIdx = 0
+    private var currentScaleIdx = 0
+    private var activeNavTab = 0
+    private var activeSettingsSubTab = 0
     private var myStormId = ""
     private var audioEnabled = true
     private var storageIsPublicRoot = false
+
+    private val scalePresets = listOf("auto" to 1.0f, "75" to 0.85f, "85" to 0.92f, "100" to 1.0f, "115" to 1.12f, "125" to 1.20f, "150" to 1.32f)
 
     private lateinit var lanManager: LanDiscoveryManager
     private lateinit var sessionClient: RemoteSessionClient
@@ -102,6 +117,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabFiles: LinearLayout
     private lateinit var tabSettings: ScrollView
 
+    // Track cards & bold field labels for live theme updates
+    private val styledCards = mutableListOf<LinearLayout>()
+    private val styledFieldLabels = mutableListOf<TextView>()
+    private val semanticEmeraldBtns = mutableSetOf<Button>()
+    private val semanticAmberBtns = mutableSetOf<Button>()
+    private val semanticDangerBtns = mutableSetOf<Button>()
+    private val secondaryBtns = mutableSetOf<Button>()
+
     // Dashboard controls
     private lateinit var txtSubtitle: TextView
     private lateinit var lblMyId: TextView
@@ -115,11 +138,29 @@ class MainActivity : AppCompatActivity() {
     // Viewer controls
     private lateinit var spinnerMonitors: Spinner
     private lateinit var btnViewerActions: Button
+    private lateinit var btnViewerKeyboard: Button
     private lateinit var btnViewerClip: Button
     private lateinit var btnViewerAudio: Button
     private lateinit var btnDisc: Button
     private lateinit var txtViewerHud: TextView
     private lateinit var remoteImageView: ImageView
+    private lateinit var hiddenKeyboardInput: EditText
+    private var suppressMonitorSpinner = false
+
+    // Viewer Matrix zoom/pan + touch state
+    private val imageMatrixState = Matrix()
+    private var zoomScale = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var lastFrameW = 0
+    private var lastFrameH = 0
+    private var lastMoveSentMs = 0L
+    private var wasPinchingOrScrolling = false
+    private var prevTwoFingerY = 0f
+    private var prevPanX = 0f
+    private var prevPanY = 0f
+    private lateinit var scaleDetector: ScaleGestureDetector
+    private lateinit var gestureDetector: GestureDetector
 
     // Files controls
     private lateinit var txtRemotePath: TextView
@@ -129,34 +170,43 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnFilesNewFolder: Button
     private lateinit var fileListLayout: LinearLayout
 
-    // Settings sub-tabs & controls
+    // Settings 5 sub-tabs (Appearance, System, Backup, Guide, About)
     private val subTabBtns = mutableListOf<Button>()
     private lateinit var paneAppearance: LinearLayout
-    private lateinit var paneNetwork: LinearLayout
+    private lateinit var paneSystem: LinearLayout
+    private lateinit var paneBackup: LinearLayout
     private lateinit var paneGuide: LinearLayout
     private lateinit var paneAbout: LinearLayout
     private lateinit var lblLang: TextView
     private lateinit var lblTheme: TextView
     private lateinit var lblAccent: TextView
     private lateinit var lblFont: TextView
+    private lateinit var lblScale: TextView
     private lateinit var spLang: Spinner
+    private lateinit var spScale: Spinner
+    private lateinit var lblPreviewTitle: TextView
+    private lateinit var txtPreviewMeta: TextView
     private lateinit var lblRelay: TextView
     private lateinit var edtRelayUrl: EditText
+    private lateinit var btnSettingsCheckUpdates: Button
+    private lateinit var btnBackupExport: Button
+    private lateinit var btnBackupImport: Button
+    private lateinit var txtBackupStatus: TextView
+    private lateinit var edtGuideSearch: EditText
     private lateinit var txtGuideBody: TextView
     private lateinit var txtAboutDesc: TextView
     private lateinit var btnAboutCheckUpdates: Button
     private lateinit var kpiLabels: MutableList<TextView>
     private lateinit var kpiValMode: TextView
+    private lateinit var kpiValAccess: TextView
     private lateinit var txtAckTitle: TextView
     private lateinit var txtAckBody: TextView
-    private lateinit var btnSettingsCheckUpdates: Button
 
     private var lastLanDevices: List<DiscoveredLanDevice> = emptyList()
     private var currentMonitors: List<RemoteMonitor> = emptyList()
     private var currentRemotePath = ""
-    private var zoomScale = 1f
-    private lateinit var scaleDetector: ScaleGestureDetector
     private var suppressLangSpinner = false
+    private var suppressScaleSpinner = false
 
     private val filePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -168,7 +218,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         prefs = getSharedPreferences("storm_connect_prefs", MODE_PRIVATE)
-        myStormId = prefs.getString("storm_id", null) ?: run {
+        val rawId = prefs.getString("storm_id", null)?.filter { it.isDigit() }
+        myStormId = if (rawId != null && rawId.length == 9) rawId else {
             val id = "${Random.nextInt(100, 1000)}${Random.nextInt(100, 1000)}${Random.nextInt(100, 1000)}"
             prefs.edit().putString("storm_id", id).apply()
             id
@@ -178,18 +229,22 @@ class MainActivity : AppCompatActivity() {
         currentThemeIdx = prefs.getInt("theme_idx", 0)
         currentAccentIdx = prefs.getInt("accent_idx", 0)
         currentFontIdx = prefs.getInt("font_idx", 0)
+        currentScaleIdx = prefs.getInt("scale_idx", 0).coerceIn(0, scalePresets.lastIndex)
 
         resolveAndInitStorageDirs()
-        ensureStormRootStorageAndPermissions()
-        enablePhoneGameBoosterIntegration()
+        maybePromptStoragePermissionOnce()
+
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val isLowRam = am?.isLowRamDevice == true
 
         lanManager = LanDiscoveryManager(myStormId)
-        sessionClient = RemoteSessionClient(myStormId, downloadsDir)
+        sessionClient = RemoteSessionClient(myStormId, downloadsDir, lowRamMode = isLowRam)
         wireSessionCallbacks()
 
         buildUi()
         applyWindowInsets()
         applyThemeAndLocale()
+        setupBackNavigation()
 
         lanManager.start { devices ->
             runOnUiThread {
@@ -197,6 +252,46 @@ class MainActivity : AppCompatActivity() {
                 renderLanDevices(devices)
             }
         }
+    }
+
+    private fun dp(v: Float): Float = v * resources.displayMetrics.density
+    private fun dpInt(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when (activeNavTab) {
+                    2 -> {
+                        val parent = PathUtils.computeParentRemotePath(currentRemotePath)
+                        if (currentRemotePath.isNotBlank() && parent != currentRemotePath) {
+                            sessionClient.requestFileList(parent)
+                        } else {
+                            switchTab(0)
+                        }
+                    }
+                    1 -> {
+                        if (sessionClient.isConnected) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("STORM CONNECT")
+                                .setMessage(StormUiCatalog.t(currentLang, "disconnect") + "?")
+                                .setPositiveButton(StormUiCatalog.t(currentLang, "disconnect")) { _, _ ->
+                                    sessionClient.disconnect()
+                                    switchTab(0)
+                                }
+                                .setNegativeButton(StormUiCatalog.t(currentLang, "cancel"), null)
+                                .show()
+                        } else {
+                            switchTab(0)
+                        }
+                    }
+                    3 -> switchTab(0)
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
     }
 
     override fun onResume() {
@@ -248,44 +343,55 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun ensureDirWritable(dir: File): Boolean {
-        return runCatching {
-            if (!dir.exists()) dir.mkdirs()
-            dir.exists() && dir.canWrite()
-        }.getOrDefault(false)
-    }
+    private fun ensureDirWritable(dir: File): Boolean = runCatching {
+        if (!dir.exists()) dir.mkdirs()
+        dir.exists() && dir.canWrite()
+    }.getOrDefault(false)
 
-    private fun ensureStormRootStorageAndPermissions() {
+    private fun maybePromptStoragePermissionOnce() {
+        val isTv = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-                runCatching { startActivity(intent) }.onFailure {
-                    runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-                }
+            if (!Environment.isExternalStorageManager() && !isTv && !prefs.getBoolean("storage_prompt_shown", false)) {
+                prefs.edit().putBoolean("storage_prompt_shown", true).apply()
+                AlertDialog.Builder(this)
+                    .setTitle(StormUiCatalog.t(currentLang, "storage_perm_title"))
+                    .setMessage(StormUiCatalog.t(currentLang, "storage_perm_msg"))
+                    .setPositiveButton(StormUiCatalog.t(currentLang, "storage_perm_grant")) { _, _ ->
+                        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                        runCatching { startActivity(intent) }.onFailure {
+                            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                        }
+                    }
+                    .setNegativeButton(StormUiCatalog.t(currentLang, "storage_perm_skip"), null)
+                    .show()
             }
         } else {
             val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            if (!granted && !prefs.getBoolean("storage_prompt_shown", false)) {
+                prefs.edit().putBoolean("storage_prompt_shown", true).apply()
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001)
             }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !prefs.getBoolean("notif_prompt_shown", false)) {
+                prefs.edit().putBoolean("notif_prompt_shown", true).apply()
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
             }
         }
     }
 
-    private fun enablePhoneGameBoosterIntegration() {
+    private fun setHighRefreshRateForViewer(active: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.supportedModes?.maxByOrNull { it.refreshRate }?.let { maxMode ->
-                window.attributes = window.attributes.apply {
-                    preferredDisplayModeId = maxMode.modeId
-                }
+            val targetModeId = if (active) {
+                display?.supportedModes?.maxByOrNull { it.refreshRate }?.modeId ?: 0
+            } else 0
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = targetModeId
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching {
                 val gm = getSystemService(GameManager::class.java)
                 gm?.setGameState(GameState(false, GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE))
@@ -296,20 +402,22 @@ class MainActivity : AppCompatActivity() {
     private fun applyWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            headerLayout.setPadding(36 + bars.left, 24 + bars.top, 36 + bars.right, 20)
-            navBar.setPadding(16 + bars.left, 10, 16 + bars.right, 16 + bars.bottom)
+            headerLayout.setPadding(dpInt(14) + bars.left, dpInt(10) + bars.top, dpInt(14) + bars.right, dpInt(8))
+            navBar.setPadding(dpInt(8) + bars.left, dpInt(6), dpInt(8) + bars.right, dpInt(8) + bars.bottom)
             insets
         }
     }
 
     private fun buildUi() {
         kpiLabels = mutableListOf()
+        styledCards.clear()
+        styledFieldLabels.clear()
         rootLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         // Header
         headerLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 28, 36, 20)
+            setPadding(dpInt(14), dpInt(10), dpInt(14), dpInt(8))
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -317,15 +425,16 @@ class MainActivity : AppCompatActivity() {
         }
         val logo = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
-            layoutParams = LinearLayout.LayoutParams(96, 96).apply { marginEnd = 24 }
+            val sz = dpInt(36)
+            layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = dpInt(10) }
         }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val txtTitle = TextView(this).apply {
             text = "STORM CONNECT"
-            textSize = 20f
+            textSize = 18f
             setTypeface(null, Typeface.BOLD)
         }
-        txtSubtitle = TextView(this).apply { textSize = 12f }
+        txtSubtitle = TextView(this).apply { textSize = 11.5f }
         titleCol.addView(txtTitle)
         titleCol.addView(txtSubtitle)
         titleRow.addView(logo)
@@ -342,15 +451,16 @@ class MainActivity : AppCompatActivity() {
         tabDashboard = ScrollView(this)
         val dashStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 24, 32, 24)
+            setPadding(dpInt(12), dpInt(10), dpInt(12), dpInt(12))
         }
 
         val idCard = createCard()
-        lblMyId = TextView(this).apply { textSize = 11f }
+        lblMyId = createFieldLabel("")
+        val safeId = myStormId.padEnd(9, '0')
         txtMyIdValue = TextView(this).apply {
-            text = "${myStormId.substring(0, 3)} ${myStormId.substring(3, 6)} ${myStormId.substring(6, 9)}"
+            text = "${safeId.substring(0, 3)} ${safeId.substring(3, 6)} ${safeId.substring(6, 9)}"
             textDirection = View.TEXT_DIRECTION_LTR
-            textSize = 28f
+            textSize = 26f
             setTypeface(null, Typeface.BOLD)
         }
         idCard.addView(lblMyId)
@@ -358,17 +468,14 @@ class MainActivity : AppCompatActivity() {
         dashStack.addView(idCard)
 
         val connCard = createCard()
-        edtTarget = EditText(this).apply {
-            textDirection = View.TEXT_DIRECTION_LTR
-            setPadding(24, 24, 24, 24)
-        }
+        edtTarget = createStyledInput("")
         btnConnect = createVolumetricButton("") {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             connectTo(edtTarget.text.toString())
         }
         txtStatus = TextView(this).apply {
             textSize = 12f
-            setPadding(0, 14, 0, 0)
+            setPadding(0, dpInt(8), 0, 0)
         }
         connCard.addView(edtTarget)
         connCard.addView(btnConnect)
@@ -376,7 +483,7 @@ class MainActivity : AppCompatActivity() {
         dashStack.addView(connCard)
 
         val lanCard = createCard()
-        lblLan = TextView(this).apply { textSize = 12f }
+        lblLan = createFieldLabel("")
         lanListLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         lanCard.addView(lblLan)
         lanCard.addView(lanListLayout)
@@ -385,12 +492,12 @@ class MainActivity : AppCompatActivity() {
         tabDashboard.addView(dashStack)
         bodyContainer.addView(tabDashboard)
 
-        // 2. Remote Viewer Tab (always LTR for coordinates)
+        // 2. Remote Viewer Tab (always LTR for precise coordinates, Matrix zoom/pan + soft/hw keyboard)
         tabViewer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             visibility = View.GONE
-            setPadding(16, 12, 16, 12)
+            setPadding(dpInt(8), dpInt(6), dpInt(8), dpInt(6))
         }
         val viewerBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -400,62 +507,87 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    if (suppressMonitorSpinner) return
                     currentMonitors.getOrNull(pos)?.let { sessionClient.selectMonitor(it.index) }
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
         btnDisc = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             sessionClient.disconnect()
             switchTab(0)
-        }
+        }.also { semanticDangerBtns.add(it) }
         viewerBar.addView(spinnerMonitors)
         viewerBar.addView(btnDisc)
 
         val viewerActionsBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 8, 0, 4)
+            setPadding(0, dpInt(6), 0, dpInt(4))
         }
-        btnViewerActions = createSmallButton("") { showSystemActionsMenu() }
-        btnViewerClip = createSmallButton("") { sendLocalClipboardToRemote() }
+        btnViewerActions = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showSystemActionsMenu()
+        }
+        btnViewerKeyboard = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            toggleSoftKeyboardForRemote()
+        }.also { semanticAmberBtns.add(it) }
+        btnViewerClip = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendLocalClipboardToRemote()
+        }
         btnViewerAudio = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             audioEnabled = !audioEnabled
             sessionClient.setAudioEnabled(audioEnabled)
             updateAudioBtnLabel()
-        }
+        }.also { semanticEmeraldBtns.add(it) }
         viewerActionsBar.addView(btnViewerActions)
+        viewerActionsBar.addView(btnViewerKeyboard)
         viewerActionsBar.addView(btnViewerClip)
         viewerActionsBar.addView(btnViewerAudio)
 
-        txtViewerHud = TextView(this).apply { textSize = 11.5f; setPadding(4, 6, 4, 8) }
+        // Hidden keyboard capture input for soft IME typing directly into remote host
+        hiddenKeyboardInput = EditText(this).apply {
+            layoutParams = LinearLayout.LayoutParams(1, 1)
+            alpha = 0f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (!sessionClient.isConnected || s.isNullOrEmpty()) return
+                    val added = s.subSequence(start, start + count).toString()
+                    for (ch in added) {
+                        sessionClient.sendKey(0, false, ch)
+                        sessionClient.sendKey(0, true, ch)
+                    }
+                    text.clear()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+            setOnKeyListener { _, keyCode, event ->
+                if (!sessionClient.isConnected) return@setOnKeyListener false
+                val vk = mapAndroidKeyToWindowsVk(keyCode)
+                if (vk != 0) {
+                    sessionClient.sendKey(vk, event.action == KeyEvent.ACTION_UP, null)
+                    return@setOnKeyListener true
+                }
+                false
+            }
+        }
+
+        txtViewerHud = createFieldLabel("").apply { setPadding(dpInt(4), dpInt(4), dpInt(4), dpInt(6)) }
         remoteImageView = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.MATRIX
             setBackgroundColor(Color.BLACK)
         }
-        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                zoomScale = (zoomScale * detector.scaleFactor).coerceIn(1f, 4f)
-                remoteImageView.scaleX = zoomScale
-                remoteImageView.scaleY = zoomScale
-                return true
-            }
-        })
-        remoteImageView.setOnTouchListener { v, ev ->
-            scaleDetector.onTouchEvent(ev)
-            if (ev.pointerCount == 1 && !scaleDetector.isInProgress) {
-                mapTouchToNormalizedVideo(v as ImageView, ev.x, ev.y)?.let { (nx, ny) ->
-                    when (ev.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> sessionClient.sendMouse(nx, ny, 1, 1)
-                        MotionEvent.ACTION_MOVE -> sessionClient.sendMouse(nx, ny, 0, 0)
-                        MotionEvent.ACTION_UP -> sessionClient.sendMouse(nx, ny, 1, 2)
-                    }
-                }
-            }
-            true
-        }
+        setupViewerGestures()
+
         tabViewer.addView(viewerBar)
         tabViewer.addView(viewerActionsBar)
+        tabViewer.addView(hiddenKeyboardInput)
         tabViewer.addView(txtViewerHud)
         tabViewer.addView(remoteImageView)
         bodyContainer.addView(tabViewer)
@@ -464,31 +596,38 @@ class MainActivity : AppCompatActivity() {
         tabFiles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(24, 16, 24, 16)
+            setPadding(dpInt(12), dpInt(8), dpInt(12), dpInt(8))
         }
-        txtRemotePath = TextView(this).apply {
-            text = "/"
+        txtRemotePath = createFieldLabel("/").apply {
             textDirection = View.TEXT_DIRECTION_LTR
-            textSize = 13f
-            setPadding(0, 0, 0, 10)
+            textSize = 12.5f
+            setPadding(0, 0, 0, dpInt(8))
         }
         val fileBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnFilesUp = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             val parent = PathUtils.computeParentRemotePath(currentRemotePath)
             sessionClient.requestFileList(parent)
-        }
+        }.also { secondaryBtns.add(it) }
         btnFilesRefresh = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             sessionClient.requestFileList(currentRemotePath)
+        }.also { semanticAmberBtns.add(it) }
+        btnFilesUpload = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            launchUploadPickerWithFallback()
+        }.also { semanticEmeraldBtns.add(it) }
+        btnFilesNewFolder = createSmallButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showNewFolderDialog()
         }
-        btnFilesUpload = createSmallButton("") { launchUploadPickerWithFallback() }
-        btnFilesNewFolder = createSmallButton("") { showNewFolderDialog() }
         fileBtnRow.addView(btnFilesUp)
         fileBtnRow.addView(btnFilesRefresh)
         fileBtnRow.addView(btnFilesUpload)
         fileBtnRow.addView(btnFilesNewFolder)
 
         val fileScroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = 12 }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dpInt(8) }
         }
         fileListLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fileScroll.addView(fileListLayout)
@@ -497,31 +636,36 @@ class MainActivity : AppCompatActivity() {
         tabFiles.addView(fileScroll)
         bodyContainer.addView(tabFiles)
 
-        // 4. Settings Tab with Sub-Tabs: Appearance, Network, Guide, Canonical 3-Block About
+        // 4. Settings Tab with Canonical Sub-Tabs: Appearance, System, Backup, Guide, About
         tabSettings = ScrollView(this).apply { visibility = View.GONE }
         val setStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 20, 28, 24)
+            setPadding(dpInt(12), dpInt(10), dpInt(12), dpInt(14))
         }
         val subBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 16 }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpInt(10) }
         }
         subTabBtns.clear()
-        repeat(4) { idx ->
+        repeat(5) { idx ->
             val b = Button(this).apply {
                 isAllCaps = false
-                textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (idx < 3) 8 else 0 }
-                setOnClickListener { switchSettingsSubTab(idx) }
+                textSize = 11f
+                setPadding(dpInt(4), dpInt(6), dpInt(4), dpInt(6))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (idx < 4) dpInt(4) else 0 }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    switchSettingsSubTab(idx)
+                }
             }
             subTabBtns.add(b)
             subBar.addView(b)
         }
         setStack.addView(subBar)
 
-        // Sub-pane 0: Appearance
+        // Sub-pane 0: Appearance (with live appearancePreview & UI Scale)
         paneAppearance = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val appCard = createCard()
         val (langLbl, langSp) = createLabeledSpinner(buildLanguageOptions(), findSelectedLangIndex()) { idx ->
             configuredLang = if (idx == 0) "auto" else StormUiCatalog.languages[idx - 1].first
             currentLang = StormUiCatalog.resolveLanguage(configuredLang)
@@ -530,7 +674,7 @@ class MainActivity : AppCompatActivity() {
         }
         lblLang = langLbl
         spLang = langSp
-        paneAppearance.addView(wrapColumn(lblLang, spLang))
+        appCard.addView(wrapColumn(lblLang, spLang))
 
         val (thLbl, thSp) = createLabeledSpinner(StormUiCatalog.themes.map { it.name }, currentThemeIdx) { idx ->
             currentThemeIdx = idx
@@ -538,7 +682,7 @@ class MainActivity : AppCompatActivity() {
             applyThemeAndLocale()
         }
         lblTheme = thLbl
-        paneAppearance.addView(wrapColumn(lblTheme, thSp))
+        appCard.addView(wrapColumn(lblTheme, thSp))
 
         val (acLbl, acSp) = createLabeledSpinner(StormUiCatalog.accents.map { it.name }, currentAccentIdx) { idx ->
             currentAccentIdx = idx
@@ -546,7 +690,7 @@ class MainActivity : AppCompatActivity() {
             applyThemeAndLocale()
         }
         lblAccent = acLbl
-        paneAppearance.addView(wrapColumn(lblAccent, acSp))
+        appCard.addView(wrapColumn(lblAccent, acSp))
 
         val (fnLbl, fnSp) = createLabeledSpinner(StormUiCatalog.fonts.map { it.name }, currentFontIdx) { idx ->
             currentFontIdx = idx
@@ -554,34 +698,87 @@ class MainActivity : AppCompatActivity() {
             applyThemeAndLocale()
         }
         lblFont = fnLbl
-        paneAppearance.addView(wrapColumn(lblFont, fnSp))
+        appCard.addView(wrapColumn(lblFont, fnSp))
 
-        btnSettingsCheckUpdates = createVolumetricButton("") { checkAndroidUpdates() }
-        paneAppearance.addView(btnSettingsCheckUpdates)
+        val (scLbl, scSp) = createLabeledSpinner(buildScaleOptions(), currentScaleIdx) { idx ->
+            currentScaleIdx = idx
+            prefs.edit().putInt("scale_idx", idx).apply()
+            applyThemeAndLocale()
+        }
+        lblScale = scLbl
+        spScale = scSp
+        appCard.addView(wrapColumn(lblScale, spScale))
+        paneAppearance.addView(appCard)
+
+        // Live appearancePreview card
+        val previewCard = createCard().apply { tag = "appearancePreview" }
+        lblPreviewTitle = createFieldLabel("")
+        txtPreviewMeta = TextView(this).apply { textSize = 12f; setPadding(0, dpInt(4), 0, 0) }
+        previewCard.addView(lblPreviewTitle)
+        previewCard.addView(txtPreviewMeta)
+        paneAppearance.addView(previewCard)
         setStack.addView(paneAppearance)
 
-        // Sub-pane 1: Network
-        paneNetwork = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        lblRelay = TextView(this).apply { textSize = 12f }
-        edtRelayUrl = EditText(this).apply {
-            textDirection = View.TEXT_DIRECTION_LTR
-            setText(prefs.getString("relay_url", ProtocolConstants.DEFAULT_RELAY_URL))
+        // Sub-pane 1: System (Relay + Updates)
+        paneSystem = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val sysCard = createCard()
+        lblRelay = createFieldLabel("")
+        edtRelayUrl = createStyledInput(prefs.getString("relay_url", ProtocolConstants.DEFAULT_RELAY_URL) ?: "").apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    prefs.edit().putString("relay_url", s?.toString()?.trim() ?: "").apply()
+                }
+            })
         }
-        val netCard = createCard()
-        netCard.addView(lblRelay)
-        netCard.addView(edtRelayUrl)
-        paneNetwork.addView(netCard)
-        setStack.addView(paneNetwork)
+        btnSettingsCheckUpdates = createVolumetricButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            checkAndroidUpdates()
+        }
+        sysCard.addView(lblRelay)
+        sysCard.addView(edtRelayUrl)
+        sysCard.addView(btnSettingsCheckUpdates)
+        paneSystem.addView(sysCard)
+        setStack.addView(paneSystem)
 
-        // Sub-pane 2: Guide
-        paneGuide = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        // Sub-pane 2: Backup (Export/Import JSON)
+        paneBackup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val backupCard = createCard()
+        btnBackupExport = createVolumetricButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            exportSettingsBackup()
+        }
+        btnBackupImport = createVolumetricButton("") {
+            it.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            importSettingsBackup()
+        }.also { semanticEmeraldBtns.add(it) }
+        txtBackupStatus = createFieldLabel("").apply { setPadding(0, dpInt(8), 0, 0) }
+        backupCard.addView(btnBackupExport)
+        backupCard.addView(btnBackupImport)
+        backupCard.addView(txtBackupStatus)
+        paneBackup.addView(backupCard)
+        setStack.addView(paneBackup)
+
+        // Sub-pane 3: Guide with live search (guide-shell)
+        paneGuide = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; tag = "guide-shell" }
         val guideCard = createCard()
-        txtGuideBody = TextView(this).apply { textSize = 13f; setLineSpacing(6f, 1.15f) }
+        edtGuideSearch = createStyledInput("").apply {
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    filterGuideText(s?.toString() ?: "")
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        }
+        txtGuideBody = TextView(this).apply { textSize = 12.5f; setLineSpacing(4f, 1.15f); setPadding(0, dpInt(8), 0, 0) }
+        guideCard.addView(edtGuideSearch)
         guideCard.addView(txtGuideBody)
         paneGuide.addView(guideCard)
         setStack.addView(paneGuide)
 
-        // Sub-pane 3: Canonical 3-block About (Hero + 3x2 KPI + Acknowledgments)
+        // Sub-pane 4: Canonical 3-block About (Hero + 3x2 KPI + Acknowledgments)
         paneAbout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val ver = getInstalledVersionName()
 
@@ -589,16 +786,16 @@ class MainActivity : AppCompatActivity() {
         val heroRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
         val heroIcon = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
-            val sz = (64 * resources.displayMetrics.density).toInt()
-            layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = 24 }
+            val sz = dpInt(56)
+            layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = dpInt(12) }
         }
         val heroCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        heroCol.addView(TextView(this).apply { text = "STORM CONNECT"; textSize = 20f; setTypeface(null, Typeface.BOLD) })
-        heroCol.addView(TextView(this).apply { text = ver; textSize = 13f })
-        txtAboutDesc = TextView(this).apply { textSize = 12.5f; setPadding(0, 6, 0, 12) }
+        heroCol.addView(TextView(this).apply { text = "STORM CONNECT"; textSize = 19f; setTypeface(null, Typeface.BOLD) })
+        heroCol.addView(createFieldLabel(ver).apply { textSize = 12.5f })
+        txtAboutDesc = TextView(this).apply { textSize = 12f; setPadding(0, dpInt(4), 0, dpInt(8)) }
         heroCol.addView(txtAboutDesc)
         heroRow.addView(heroIcon)
         heroRow.addView(heroCol)
@@ -606,8 +803,8 @@ class MainActivity : AppCompatActivity() {
 
         val heroBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnAboutCheckUpdates = createSmallButton("") { checkAndroidUpdates() }
-        val btnSgw = createSmallButton("STORM GAMES WORLD") { openExternalUrl("https://stormgamesworld.ru/programs?repo=STORM_CONNECT") }
-        val btnGh = createSmallButton("GitHub") { openExternalUrl("https://github.com/ReiKatari/STORM_CONNECT") }
+        val btnSgw = createSmallButton("STORM GAMES WORLD") { openExternalUrl("https://stormgamesworld.ru/programs?repo=STORM_CONNECT") }.also { secondaryBtns.add(it) }
+        val btnGh = createSmallButton("GitHub") { openExternalUrl("https://github.com/ReiKatari/STORM_CONNECT") }.also { secondaryBtns.add(it) }
         heroBtnRow.addView(btnAboutCheckUpdates)
         heroBtnRow.addView(btnSgw)
         heroBtnRow.addView(btnGh)
@@ -617,23 +814,24 @@ class MainActivity : AppCompatActivity() {
         val kpiGrid = GridLayout(this).apply {
             columnCount = 3
             rowCount = 2
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 16 }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpInt(10) }
         }
         val kpiValues = listOf(ver, "Android", "SCON E2EE", "APK", "WSS Mesh", "Client")
         repeat(6) { i ->
             val tile = createCard().apply {
-                setPadding(18, 14, 18, 14)
+                setPadding(dpInt(10), dpInt(8), dpInt(10), dpInt(8))
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
                     columnSpec = GridLayout.spec(i % 3, 1f)
                     rowSpec = GridLayout.spec(i / 3)
-                    setMargins(6, 6, 6, 6)
+                    setMargins(dpInt(3), dpInt(3), dpInt(3), dpInt(3))
                 }
             }
-            val l = TextView(this).apply { textSize = 11f }
-            val v = TextView(this).apply { text = kpiValues[i]; textSize = 14f; setTypeface(null, Typeface.BOLD) }
+            val l = createFieldLabel("").apply { textSize = 10.5f }
+            val v = TextView(this).apply { text = kpiValues[i]; textSize = 13f; setTypeface(null, Typeface.BOLD) }
             kpiLabels.add(l)
             if (i == 3) kpiValMode = v
+            if (i == 5) kpiValAccess = v
             tile.addView(l)
             tile.addView(v)
             kpiGrid.addView(tile)
@@ -641,8 +839,8 @@ class MainActivity : AppCompatActivity() {
         paneAbout.addView(kpiGrid)
 
         val ackCard = createCard()
-        txtAckTitle = TextView(this).apply { textSize = 13.5f; setTypeface(null, Typeface.BOLD) }
-        txtAckBody = TextView(this).apply { textSize = 12f; setPadding(0, 6, 0, 0) }
+        txtAckTitle = createFieldLabel("").apply { textSize = 13f }
+        txtAckBody = TextView(this).apply { textSize = 12f; setPadding(0, dpInt(4), 0, 0) }
         ackCard.addView(txtAckTitle)
         ackCard.addView(txtAckBody)
         paneAbout.addView(ackCard)
@@ -656,13 +854,14 @@ class MainActivity : AppCompatActivity() {
         // Bottom Navigation Dock
         navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(16, 12, 16, 18)
+            setPadding(dpInt(8), dpInt(6), dpInt(8), dpInt(10))
         }
         navButtons.clear()
         repeat(4) { idx ->
             val btn = Button(this).apply {
                 isAllCaps = false
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (idx < 3) 8 else 0 }
+                textSize = 11.5f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (idx < 3) dpInt(5) else 0 }
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     switchTab(idx)
@@ -675,11 +874,172 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootLayout)
     }
 
+    private fun setupViewerGestures() {
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                wasPinchingOrScrolling = true
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                zoomScale = (zoomScale * detector.scaleFactor).coerceIn(1f, 4f)
+                if (zoomScale <= 1.02f) {
+                    zoomScale = 1f
+                    panX = 0f
+                    panY = 0f
+                }
+                applyViewerMatrix()
+                return true
+            }
+        })
+
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                mapTouchToNormalizedVideo(remoteImageView, e.x, e.y)?.let { (nx, ny) ->
+                    sessionClient.sendMouse(nx, ny, 1, 1)
+                    sessionClient.sendMouse(nx, ny, 1, 2)
+                }
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                mapTouchToNormalizedVideo(remoteImageView, e.x, e.y)?.let { (nx, ny) ->
+                    sessionClient.sendMouse(nx, ny, 1, 1)
+                    sessionClient.sendMouse(nx, ny, 1, 2)
+                    sessionClient.sendMouse(nx, ny, 1, 1)
+                    sessionClient.sendMouse(nx, ny, 1, 2)
+                }
+                return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                remoteImageView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                mapTouchToNormalizedVideo(remoteImageView, e.x, e.y)?.let { (nx, ny) ->
+                    sessionClient.sendMouse(nx, ny, 2, 1)
+                    sessionClient.sendMouse(nx, ny, 2, 2)
+                }
+            }
+        })
+
+        remoteImageView.setOnTouchListener { v, ev ->
+            scaleDetector.onTouchEvent(ev)
+            if (ev.pointerCount == 2) {
+                wasPinchingOrScrolling = true
+                val avgY = (ev.getY(0) + ev.getY(1)) * 0.5f
+                if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                    prevTwoFingerY = avgY
+                } else if (ev.actionMasked == MotionEvent.ACTION_MOVE && !scaleDetector.isInProgress) {
+                    val dy = avgY - prevTwoFingerY
+                    if (abs(dy) > 12f) {
+                        prevTwoFingerY = avgY
+                        mapTouchToNormalizedVideo(v as ImageView, ev.getX(0), ev.getY(0))?.let { (nx, ny) ->
+                            val delta = if (dy > 0) 120 else -120
+                            sessionClient.sendMouse(nx, ny, 0, 3, delta)
+                        }
+                    }
+                }
+                return@setOnTouchListener true
+            }
+
+            if (ev.pointerCount == 1) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    wasPinchingOrScrolling = false
+                    prevPanX = ev.x
+                    prevPanY = ev.y
+                } else if (ev.actionMasked == MotionEvent.ACTION_MOVE && !wasPinchingOrScrolling) {
+                    if (zoomScale > 1.05f) {
+                        panX += ev.x - prevPanX
+                        panY += ev.y - prevPanY
+                        prevPanX = ev.x
+                        prevPanY = ev.y
+                        applyViewerMatrix()
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (now - lastMoveSentMs >= 20L) {
+                            lastMoveSentMs = now
+                            mapTouchToNormalizedVideo(v as ImageView, ev.x, ev.y)?.let { (nx, ny) ->
+                                sessionClient.sendMouse(nx, ny, 0, 0)
+                            }
+                        }
+                    }
+                }
+                if (!wasPinchingOrScrolling) {
+                    gestureDetector.onTouchEvent(ev)
+                }
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    wasPinchingOrScrolling = false
+                }
+            }
+            true
+        }
+    }
+
+    private fun applyViewerMatrix() {
+        val vw = remoteImageView.width.toFloat()
+        val vh = remoteImageView.height.toFloat()
+        if (vw <= 0f || vh <= 0f || lastFrameW <= 0 || lastFrameH <= 0) return
+
+        val baseScale = minOf(vw / lastFrameW.toFloat(), vh / lastFrameH.toFloat())
+        val finalScale = baseScale * zoomScale
+        val contentW = lastFrameW * finalScale
+        val contentH = lastFrameH * finalScale
+
+        val maxPanX = maxOf(0f, (contentW - vw) * 0.5f)
+        val maxPanY = maxOf(0f, (contentH - vh) * 0.5f)
+        panX = panX.coerceIn(-maxPanX, maxPanX)
+        panY = panY.coerceIn(-maxPanY, maxPanY)
+
+        val dx = (vw - contentW) * 0.5f + panX
+        val dy = (vh - contentH) * 0.5f + panY
+
+        imageMatrixState.reset()
+        imageMatrixState.postScale(finalScale, finalScale)
+        imageMatrixState.postTranslate(dx, dy)
+        remoteImageView.imageMatrix = imageMatrixState
+    }
+
+    private fun toggleSoftKeyboardForRemote() {
+        hiddenKeyboardInput.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(hiddenKeyboardInput, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (activeNavTab == 1 && sessionClient.isConnected && event.keyCode != KeyEvent.KEYCODE_BACK && event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val vk = mapAndroidKeyToWindowsVk(event.keyCode)
+            if (vk != 0) {
+                if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+                    sessionClient.sendKey(vk, event.action == KeyEvent.ACTION_UP, null)
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun mapAndroidKeyToWindowsVk(keyCode: Int): Int = when (keyCode) {
+        KeyEvent.KEYCODE_ENTER -> 0x0D
+        KeyEvent.KEYCODE_DEL -> 0x08
+        KeyEvent.KEYCODE_FORWARD_DEL -> 0x2E
+        KeyEvent.KEYCODE_TAB -> 0x09
+        KeyEvent.KEYCODE_ESCAPE -> 0x1B
+        KeyEvent.KEYCODE_SPACE -> 0x20
+        KeyEvent.KEYCODE_DPAD_LEFT -> 0x25
+        KeyEvent.KEYCODE_DPAD_UP -> 0x26
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 0x27
+        KeyEvent.KEYCODE_DPAD_DOWN -> 0x28
+        KeyEvent.KEYCODE_MOVE_HOME -> 0x24
+        KeyEvent.KEYCODE_MOVE_END -> 0x23
+        KeyEvent.KEYCODE_PAGE_UP -> 0x21
+        KeyEvent.KEYCODE_PAGE_DOWN -> 0x22
+        else -> 0
+    }
+
     private fun buildLanguageOptions(): List<String> {
         val osCode = StormUiCatalog.detectSystemLanguage()
         val autoLabel = "${StormUiCatalog.t(currentLang, "lbl_auto_os")} - ${StormUiCatalog.getEndonym(osCode)}"
         return listOf(autoLabel) + StormUiCatalog.languages.map { it.second }
     }
+
+    private fun buildScaleOptions(): List<String> =
+        scalePresets.map { (k, _) -> if (k == "auto") StormUiCatalog.t(currentLang, "scale_auto") else "$k%" }
 
     private fun findSelectedLangIndex(): Int {
         if (configuredLang.equals("auto", ignoreCase = true)) return 0
@@ -688,24 +1048,91 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchTab(idx: Int) {
+        activeNavTab = idx
         tabDashboard.visibility = if (idx == 0) View.VISIBLE else View.GONE
         tabViewer.visibility = if (idx == 1) View.VISIBLE else View.GONE
         tabFiles.visibility = if (idx == 2) View.VISIBLE else View.GONE
         tabSettings.visibility = if (idx == 3) View.VISIBLE else View.GONE
+        setHighRefreshRateForViewer(idx == 1)
+        updateTabHighlights()
     }
 
     private fun switchSettingsSubTab(idx: Int) {
+        activeSettingsSubTab = idx
         paneAppearance.visibility = if (idx == 0) View.VISIBLE else View.GONE
-        paneNetwork.visibility = if (idx == 1) View.VISIBLE else View.GONE
-        paneGuide.visibility = if (idx == 2) View.VISIBLE else View.GONE
-        paneAbout.visibility = if (idx == 3) View.VISIBLE else View.GONE
+        paneSystem.visibility = if (idx == 1) View.VISIBLE else View.GONE
+        paneBackup.visibility = if (idx == 2) View.VISIBLE else View.GONE
+        paneGuide.visibility = if (idx == 3) View.VISIBLE else View.GONE
+        paneAbout.visibility = if (idx == 4) View.VISIBLE else View.GONE
+        updateTabHighlights()
+    }
+
+    private fun filterGuideText(query: String) {
+        val full = StormUiCatalog.t(currentLang, "guide_body")
+        val q = query.trim()
+        if (q.isEmpty()) {
+            txtGuideBody.text = full
+            return
+        }
+        val matching = full.lines().filter { it.contains(q, ignoreCase = true) }
+        txtGuideBody.text = if (matching.isEmpty()) "-" else matching.joinToString("\n")
+    }
+
+    private fun exportSettingsBackup() {
+        runCatching {
+            val file = File(File(stormRootDir, "settings"), "storm_connect_backup.json")
+            file.parentFile?.mkdirs()
+            val obj = JSONObject().apply {
+                put("schema", "storm.connect.backup/1")
+                put("language", configuredLang)
+                put("theme_idx", currentThemeIdx)
+                put("accent_idx", currentAccentIdx)
+                put("font_idx", currentFontIdx)
+                put("scale_idx", currentScaleIdx)
+                put("relay_url", edtRelayUrl.text.toString().trim())
+            }
+            file.writeText(obj.toString(2), Charsets.UTF_8)
+            txtBackupStatus.text = "${StormUiCatalog.t(currentLang, "backup_saved")}: ${file.absolutePath}"
+        }.onFailure { err ->
+            txtBackupStatus.text = err.message ?: "Error"
+        }
+    }
+
+    private fun importSettingsBackup() {
+        runCatching {
+            val file = File(File(stormRootDir, "settings"), "storm_connect_backup.json")
+            if (!file.exists()) error("Backup not found: ${file.name}")
+            val obj = JSONObject(file.readText(Charsets.UTF_8))
+            configuredLang = obj.optString("language", configuredLang)
+            currentLang = StormUiCatalog.resolveLanguage(configuredLang)
+            currentThemeIdx = obj.optInt("theme_idx", currentThemeIdx).coerceIn(0, StormUiCatalog.themes.lastIndex)
+            currentAccentIdx = obj.optInt("accent_idx", currentAccentIdx).coerceIn(0, StormUiCatalog.accents.lastIndex)
+            currentFontIdx = obj.optInt("font_idx", currentFontIdx).coerceIn(0, StormUiCatalog.fonts.lastIndex)
+            currentScaleIdx = obj.optInt("scale_idx", currentScaleIdx).coerceIn(0, scalePresets.lastIndex)
+            val relay = obj.optString("relay_url", "")
+            edtRelayUrl.setText(relay)
+            prefs.edit()
+                .putString("lang", configuredLang)
+                .putInt("theme_idx", currentThemeIdx)
+                .putInt("accent_idx", currentAccentIdx)
+                .putInt("font_idx", currentFontIdx)
+                .putInt("scale_idx", currentScaleIdx)
+                .putString("relay_url", relay)
+                .apply()
+            applyThemeAndLocale()
+            txtBackupStatus.text = StormUiCatalog.t(currentLang, "backup_loaded")
+        }.onFailure { err ->
+            txtBackupStatus.text = err.message ?: "Error"
+        }
     }
 
     private fun applyThemeAndLocale() {
         fun t(k: String) = StormUiCatalog.t(currentLang, k)
         val theme = StormUiCatalog.themes[currentThemeIdx.coerceIn(0, StormUiCatalog.themes.lastIndex)]
         val accent = StormUiCatalog.accents[currentAccentIdx.coerceIn(0, StormUiCatalog.accents.lastIndex)]
-        val tf = StormUiCatalog.resolveTypeface(this, currentFontIdx)
+        val tfRegular = StormUiCatalog.resolveTypeface(this, currentFontIdx, bold = false)
+        val tfBold = StormUiCatalog.resolveTypeface(this, currentFontIdx, bold = true)
+        val scaleFactor = scalePresets[currentScaleIdx.coerceIn(0, scalePresets.lastIndex)].second
 
         rootLayout.layoutDirection = if (StormUiCatalog.isRtl(currentLang)) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         tabViewer.layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -728,6 +1155,7 @@ class MainActivity : AppCompatActivity() {
 
         btnDisc.text = t("disconnect")
         btnViewerActions.text = t("actions")
+        btnViewerKeyboard.text = t("keyboard_btn")
         btnViewerClip.text = t("clipboard")
         updateAudioBtnLabel()
 
@@ -736,86 +1164,200 @@ class MainActivity : AppCompatActivity() {
         btnFilesUpload.text = t("files_upload")
         btnFilesNewFolder.text = t("files_new_folder")
 
-        val subLabels = listOf(t("sub_appearance"), t("sub_network"), t("sub_guide"), t("sub_about"))
+        val subLabels = listOf(t("sub_appearance"), t("sub_system"), t("sub_backup"), t("sub_guide"), t("sub_about"))
         subTabBtns.forEachIndexed { i, b -> b.text = subLabels[i] }
 
         lblLang.text = t("lbl_language")
         lblTheme.text = t("lbl_theme")
         lblAccent.text = t("lbl_accent")
         lblFont.text = t("lbl_font")
+        lblScale.text = t("lbl_scale")
+        lblPreviewTitle.text = t("preview_title")
+        txtPreviewMeta.text = "${theme.name} | ${accent.name} | ${StormUiCatalog.fonts[currentFontIdx].name} | ${StormUiCatalog.getEndonym(currentLang)}"
+
         suppressLangSpinner = true
         spLang.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, buildLanguageOptions())
         spLang.setSelection(findSelectedLangIndex(), false)
         suppressLangSpinner = false
 
+        suppressScaleSpinner = true
+        spScale.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, buildScaleOptions())
+        spScale.setSelection(currentScaleIdx, false)
+        suppressScaleSpinner = false
+
         lblRelay.text = t("relay_url")
-        txtGuideBody.text = t("guide_body")
+        btnSettingsCheckUpdates.text = t("check_updates")
+        btnBackupExport.text = t("backup_export")
+        btnBackupImport.text = t("backup_import")
+        edtGuideSearch.hint = t("guide_search")
+        filterGuideText(edtGuideSearch.text.toString())
+
         txtAboutDesc.text = t("about_desc")
         btnAboutCheckUpdates.text = t("check_updates")
-        btnSettingsCheckUpdates.text = t("check_updates")
         val kKeys = listOf("kpi_version", "kpi_platform", "kpi_protocol", "kpi_mode", "kpi_engine", "kpi_access")
         kpiLabels.forEachIndexed { i, tv -> tv.text = t(kKeys[i]) }
-        kpiValMode.text = if (storageIsPublicRoot) "Public Root" else "App Storage"
+        kpiValMode.text = if (storageIsPublicRoot) t("kpi_val_public") else t("kpi_val_app")
+        kpiValAccess.text = t("kpi_val_client")
         txtAckTitle.text = t("ack_title")
         txtAckBody.text = t("ack_body")
 
         val navLabels = listOf(t("nav_connect"), t("nav_viewer"), t("nav_files"), t("nav_settings"))
         navButtons.forEachIndexed { i, b -> b.text = navLabels[i] }
 
-        txtSubtitle.setTextColor(theme.textSecondary)
-        txtMyIdValue.setTextColor(accent.primary)
-        txtStatus.setTextColor(theme.textSecondary)
+        // Thin 1px faceted bevel surfaces on all cards (STORM HYPER VELVET 2.0.0)
+        val panelRadius = dp(9f)
+        styledCards.forEach { card ->
+            card.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(theme.cardBg, theme.bgSecondary)
+            ).apply {
+                setStroke(1, theme.facetTop)
+                cornerRadius = panelRadius
+            }
+        }
 
-        applyStyleRecursive(rootLayout, theme.textPrimary, theme.textSecondary, accent.primary, accent.secondary, tf)
+        // Law 61 colored accents on section headers
+        lblMyId.setTextColor(StormUiCatalog.iconColor(theme, "emerald"))
+        lblLan.setTextColor(StormUiCatalog.iconColor(theme, "sky"))
+        lblPreviewTitle.setTextColor(StormUiCatalog.iconColor(theme, "cyan"))
+        txtSubtitle.setTextColor(theme.textSecondary)
+        txtMyIdValue.setTextColor(if (theme.isLight && accent.name == "Platinum") accent.btnTop else accent.primary)
+        txtStatus.setTextColor(theme.textSecondary)
+        txtBackupStatus.setTextColor(StormUiCatalog.iconColor(theme, "emerald"))
+
+        applyStyleRecursive(rootLayout, theme, accent, tfRegular, tfBold, scaleFactor)
+        updateTabHighlights()
         renderLanDevices(lastLanDevices)
+    }
+
+    private fun updateTabHighlights() {
+        val theme = StormUiCatalog.themes[currentThemeIdx.coerceIn(0, StormUiCatalog.themes.lastIndex)]
+        val accent = StormUiCatalog.accents[currentAccentIdx.coerceIn(0, StormUiCatalog.accents.lastIndex)]
+        navButtons.forEachIndexed { idx, btn -> styleSelectableButton(btn, idx == activeNavTab, theme, accent) }
+        subTabBtns.forEachIndexed { idx, btn -> styleSelectableButton(btn, idx == activeSettingsSubTab, theme, accent) }
+    }
+
+    private fun styleSelectableButton(btn: Button, selected: Boolean, theme: StormTheme, accent: StormAccent) {
+        val r = dp(7f)
+        if (selected) {
+            btn.setTextColor(Color.WHITE)
+            btn.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(accent.btnTop, accent.btnBot)).apply {
+                setStroke(1, Color.argb(90, 255, 255, 255))
+                cornerRadius = r
+            }
+        } else {
+            btn.setTextColor(theme.textPrimary)
+            btn.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(theme.surface2, theme.bgSecondary)).apply {
+                setStroke(1, theme.facetTop)
+                cornerRadius = r
+            }
+        }
     }
 
     private fun updateAudioBtnLabel() {
         btnViewerAudio.text = StormUiCatalog.t(currentLang, if (audioEnabled) "audio_on" else "audio_off")
     }
 
-    private fun applyStyleRecursive(v: View, fg: Int, sec: Int, accent: Int, accent2: Int, tf: Typeface) {
+    private fun applyStyleRecursive(v: View, theme: StormTheme, accent: StormAccent, tfReg: Typeface, tfBold: Typeface, scale: Float) {
+        val ctrlRadius = dp(7f)
         when (v) {
             is EditText -> {
-                v.setTextColor(fg)
-                v.setHintTextColor(sec)
-                v.typeface = tf
+                v.setTextColor(theme.textPrimary)
+                v.setHintTextColor(theme.textSecondary)
+                v.typeface = tfReg
+                v.textSize = 13f * scale
+                v.background = GradientDrawable().apply {
+                    setColor(theme.bgPrimary)
+                    setStroke(1, theme.facetTop)
+                    cornerRadius = ctrlRadius
+                }
             }
             is Button -> {
-                v.setTextColor(Color.WHITE)
-                v.typeface = tf
-                v.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(accent, accent2)).apply {
-                    cornerRadius = 20f
+                v.typeface = tfBold
+                if (v in navButtons || v in subTabBtns) return
+                when {
+                    v in semanticEmeraldBtns -> {
+                        v.setTextColor(Color.WHITE)
+                        v.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(StormUiCatalog.btnEmerald.first, StormUiCatalog.btnEmerald.second)).apply {
+                            setStroke(1, Color.argb(72, 255, 255, 255))
+                            cornerRadius = ctrlRadius
+                        }
+                    }
+                    v in semanticAmberBtns -> {
+                        v.setTextColor(Color.WHITE)
+                        v.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(StormUiCatalog.btnAmber.first, StormUiCatalog.btnAmber.second)).apply {
+                            setStroke(1, Color.argb(72, 255, 255, 255))
+                            cornerRadius = ctrlRadius
+                        }
+                    }
+                    v in semanticDangerBtns -> {
+                        v.setTextColor(Color.WHITE)
+                        v.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(StormUiCatalog.btnDanger.first, StormUiCatalog.btnDanger.second)).apply {
+                            setStroke(1, Color.argb(72, 255, 255, 255))
+                            cornerRadius = ctrlRadius
+                        }
+                    }
+                    v in secondaryBtns -> {
+                        v.setTextColor(theme.textPrimary)
+                        v.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(theme.surface2, theme.bgSecondary)).apply {
+                            setStroke(1, theme.facetTop)
+                            cornerRadius = ctrlRadius
+                        }
+                    }
+                    else -> {
+                        v.setTextColor(Color.WHITE)
+                        v.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(accent.btnTop, accent.btnBot)).apply {
+                            setStroke(1, Color.argb(72, 255, 255, 255))
+                            cornerRadius = ctrlRadius
+                        }
+                    }
                 }
             }
             is TextView -> {
-                if (v !== txtMyIdValue && v !== txtSubtitle && v !== txtStatus) v.setTextColor(fg)
-                v.typeface = tf
+                val isBoldLabel = v in styledFieldLabels || v.typeface?.isBold == true
+                v.typeface = if (isBoldLabel) tfBold else tfReg
+                if (v !== txtMyIdValue && v !== txtSubtitle && v !== txtStatus && v !== lblMyId && v !== lblLan && v !== lblPreviewTitle && v !== txtBackupStatus) {
+                    v.setTextColor(if (v in styledFieldLabels) theme.labelText else theme.textPrimary)
+                }
             }
             is ViewGroup -> {
-                for (i in 0 until v.childCount) applyStyleRecursive(v.getChildAt(i), fg, sec, accent, accent2, tf)
+                for (i in 0 until v.childCount) applyStyleRecursive(v.getChildAt(i), theme, accent, tfReg, tfBold, scale)
             }
         }
     }
 
     private fun createCard(): LinearLayout {
-        val theme = StormUiCatalog.themes[currentThemeIdx.coerceIn(0, StormUiCatalog.themes.lastIndex)]
-        return LinearLayout(this).apply {
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 24, 28, 24)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 20 }
-            background = GradientDrawable().apply {
-                setColor(theme.cardBg)
-                setStroke(2, theme.cardBorder)
-                cornerRadius = 24f
-            }
+            setPadding(dpInt(12), dpInt(10), dpInt(12), dpInt(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpInt(10) }
+        }
+        styledCards.add(card)
+        return card
+    }
+
+    private fun createFieldLabel(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 11.5f
+        setTypeface(null, Typeface.BOLD)
+    }.also { styledFieldLabels.add(it) }
+
+    private fun createStyledInput(initial: String): EditText = EditText(this).apply {
+        setText(initial)
+        textDirection = View.TEXT_DIRECTION_LTR
+        setPadding(dpInt(10), dpInt(8), dpInt(10), dpInt(8))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dpInt(4)
+            bottomMargin = dpInt(4)
         }
     }
 
     private fun createVolumetricButton(label: String, onClick: (View) -> Unit): Button = Button(this).apply {
         text = label
         isAllCaps = false
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 12 }
+        textSize = 12.5f
+        minHeight = dpInt(38)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpInt(6) }
         setOnClickListener(onClick)
     }
 
@@ -823,19 +1365,21 @@ class MainActivity : AppCompatActivity() {
         text = label
         isAllCaps = false
         textSize = 11.5f
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = 8 }
+        minHeight = dpInt(34)
+        setPadding(dpInt(8), dpInt(4), dpInt(8), dpInt(4))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dpInt(6) }
         setOnClickListener(onClick)
     }
 
     private fun wrapColumn(label: TextView, view: View): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 14 }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpInt(8) }
         addView(label)
         addView(view)
     }
 
     private fun createLabeledSpinner(items: List<String>, selected: Int, onPick: (Int) -> Unit): Pair<TextView, Spinner> {
-        val lbl = TextView(this).apply { textSize = 12f }
+        val lbl = createFieldLabel("")
         val sp = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
             setSelection(selected, false)
@@ -844,6 +1388,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                     if (init) { init = false; return }
                     if (suppressLangSpinner && this@apply === spLang) return
+                    if (suppressScaleSpinner && this@apply === spScale) return
                     onPick(pos)
                 }
                 override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -890,7 +1435,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Law 67 No-SAF resilient upload picker: ACTION_OPEN_DOCUMENT -> ACTION_GET_CONTENT -> built-in file browser
     private fun launchUploadPickerWithFallback() {
         try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -936,29 +1480,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showBuiltinFolderBrowser(dir: File, onPickFolder: (File) -> Unit) {
-        val subDirs = dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase() } ?: emptyList()
-        val labels = mutableListOf<String>("[OK] ${dir.name}")
-        val targets = mutableListOf<File?>(null)
-        dir.parentFile?.let {
-            labels.add("..")
-            targets.add(it)
-        }
-        subDirs.forEach {
-            labels.add("[DIR] ${it.name}")
-            targets.add(it)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(dir.absolutePath)
-            .setItems(labels.toTypedArray()) { _, which ->
-                val chosen = targets[which]
-                if (chosen == null) onPickFolder(dir)
-                else showBuiltinFolderBrowser(chosen, onPickFolder)
-            }
-            .setNegativeButton(StormUiCatalog.t(currentLang, "cancel"), null)
-            .show()
-    }
-
     private fun copyUriAndUpload(uri: Uri) {
         uiScope.launch(Dispatchers.IO) {
             runCatching {
@@ -972,7 +1493,7 @@ class MainActivity : AppCompatActivity() {
                 contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(temp).use { output -> input.copyTo(output) }
                 }
-                sessionClient.uploadFile(temp, currentRemotePath)
+                sessionClient.uploadFile(temp, currentRemotePath, deleteAfterUpload = true)
             }.onFailure { err ->
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@MainActivity, err.message ?: "Error", Toast.LENGTH_SHORT).show()
@@ -1001,14 +1522,25 @@ class MainActivity : AppCompatActivity() {
         sessionClient.onStatus = { msg -> runOnUiThread { txtStatus.text = msg } }
         sessionClient.onFrame = { bmp: Bitmap ->
             runOnUiThread {
+                val sizeChanged = bmp.width != lastFrameW || bmp.height != lastFrameH
+                lastFrameW = bmp.width
+                lastFrameH = bmp.height
                 remoteImageView.setImageBitmap(bmp)
+                if (sizeChanged) {
+                    zoomScale = 1f
+                    panX = 0f
+                    panY = 0f
+                    remoteImageView.post { applyViewerMatrix() }
+                }
                 if (tabViewer.visibility != View.VISIBLE) switchTab(1)
             }
         }
         sessionClient.onMonitors = { mons ->
             runOnUiThread {
+                suppressMonitorSpinner = true
                 currentMonitors = mons
                 spinnerMonitors.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, mons.map { it.name })
+                suppressMonitorSpinner = false
             }
         }
         sessionClient.onTelemetry = { t ->
@@ -1031,6 +1563,9 @@ class MainActivity : AppCompatActivity() {
         }
         sessionClient.onFileList = { path, entries ->
             runOnUiThread {
+                val theme = StormUiCatalog.themes[currentThemeIdx.coerceIn(0, StormUiCatalog.themes.lastIndex)]
+                val tfReg = StormUiCatalog.resolveTypeface(this, currentFontIdx, bold = false)
+                val tfBold = StormUiCatalog.resolveTypeface(this, currentFontIdx, bold = true)
                 currentRemotePath = path
                 txtRemotePath.text = path.ifBlank { "/" }
                 fileListLayout.removeAllViews()
@@ -1038,7 +1573,17 @@ class MainActivity : AppCompatActivity() {
                     val btn = Button(this).apply {
                         text = if (entry.isDirectory) "[DIR] ${entry.name}" else "${entry.name} (${entry.sizeBytes / 1024} KB)"
                         isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setPadding(dpInt(10), dpInt(6), dpInt(10), dpInt(6))
+                        setTextColor(if (entry.isDirectory) StormUiCatalog.iconColor(theme, "amber") else theme.textPrimary)
+                        typeface = if (entry.isDirectory) tfBold else tfReg
+                        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(theme.surface2, theme.bgSecondary)).apply {
+                            setStroke(1, theme.facetTop)
+                            cornerRadius = dp(7f)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dpInt(5) }
                         setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                             if (entry.isDirectory) sessionClient.requestFileList(entry.fullPath)
                             else sessionClient.requestDownload(entry.fullPath, entry.name)
                         }
@@ -1067,17 +1612,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderLanDevices(devices: List<DiscoveredLanDevice>) {
+        val theme = StormUiCatalog.themes[currentThemeIdx.coerceIn(0, StormUiCatalog.themes.lastIndex)]
+        val accent = StormUiCatalog.accents[currentAccentIdx.coerceIn(0, StormUiCatalog.accents.lastIndex)]
+        val tfBold = StormUiCatalog.resolveTypeface(this, currentFontIdx, bold = true)
         lanListLayout.removeAllViews()
         if (devices.isEmpty()) {
             lanListLayout.addView(TextView(this).apply {
                 text = StormUiCatalog.t(currentLang, "lan_scanning")
                 textSize = 12f
+                setTextColor(theme.textSecondary)
             })
             return
         }
         devices.forEach { dev ->
             val btn = createVolumetricButton("${dev.hostName} (${dev.localIp}) - ${dev.osName}") {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 connectTo(dev.stormId)
+            }.apply {
+                setTextColor(Color.WHITE)
+                typeface = tfBold
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(accent.btnTop, accent.btnBot)).apply {
+                    setStroke(1, Color.argb(72, 255, 255, 255))
+                    cornerRadius = dp(7f)
+                }
             }
             lanListLayout.addView(btn)
         }
@@ -1110,8 +1667,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getInstalledVersionName(): String = runCatching {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4.0"
-    }.getOrDefault("1.4.0")
+        val pi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        pi.versionName ?: "1.5.0"
+    }.getOrDefault("1.5.0")
 
     private fun compareVersions(a: String, b: String): Int {
         val pa = a.removePrefix("v").removePrefix("V").split('.').map { it.toIntOrNull() ?: 0 }
@@ -1140,26 +1703,30 @@ class MainActivity : AppCompatActivity() {
                     val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 6000
                         readTimeout = 6000
-                        setRequestProperty("User-Agent", "STORM-CONNECT-Android/1.4")
+                        setRequestProperty("User-Agent", "STORM-CONNECT-Android/$installedVer")
                     }
-                    if (conn.responseCode !in 200..299) return@runCatching false
-                    val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                    val rel = json.optJSONObject("release") ?: json
-                    val rawVer = rel.optString("version", rel.optString("tag_name", installedVer)).trimStart('v', 'V')
-                    if (rawVer.isNotBlank()) latest = rawVer
-                    val assets = rel.optJSONArray("assets")
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val a = assets.getJSONObject(i)
-                            val name = a.optString("name", "")
-                            if (name.endsWith(".apk", ignoreCase = true)) {
-                                apkName = PathUtils.sanitizeFileName(name)
-                                apkUrl = a.optString("browser_download_url", a.optString("downloadUrl", "")).ifBlank { null }
-                                break
+                    try {
+                        if (conn.responseCode !in 200..299) return@runCatching false
+                        val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                        val rel = json.optJSONObject("release") ?: json
+                        val rawVer = rel.optString("version", rel.optString("tag_name", installedVer)).trimStart('v', 'V')
+                        if (rawVer.isNotBlank()) latest = rawVer
+                        val assets = rel.optJSONArray("assets")
+                        if (assets != null) {
+                            for (i in 0 until assets.length()) {
+                                val a = assets.getJSONObject(i)
+                                val name = a.optString("name", "")
+                                if (name.endsWith(".apk", ignoreCase = true)) {
+                                    apkName = PathUtils.sanitizeFileName(name)
+                                    apkUrl = a.optString("browser_download_url", a.optString("downloadUrl", "")).ifBlank { null }
+                                    break
+                                }
                             }
                         }
+                        true
+                    } finally {
+                        conn.disconnect()
                     }
-                    true
                 }.getOrDefault(false)
                 if (ok) break
             }
@@ -1186,17 +1753,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadAndInstallApk(url: String, fileName: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            runCatching { startActivity(permIntent) }
+            Toast.makeText(this, StormUiCatalog.t(currentLang, "update_available"), Toast.LENGTH_LONG).show()
+            return
+        }
         Toast.makeText(this, StormUiCatalog.t(currentLang, "downloading_update"), Toast.LENGTH_SHORT).show()
         uiScope.launch(Dispatchers.IO) {
             runCatching {
                 updatesDir.mkdirs()
+                // Prune stale APKs before downloading fresh update
+                updatesDir.listFiles()?.filter { it.extension.equals("apk", ignoreCase = true) }?.forEach { it.delete() }
                 val dst = File(updatesDir, fileName)
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10_000
                     readTimeout = 30_000
                     instanceFollowRedirects = true
                 }
-                conn.inputStream.use { input -> FileOutputStream(dst).use { output -> input.copyTo(output) } }
+                try {
+                    if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+                    conn.inputStream.use { input -> FileOutputStream(dst).use { output -> input.copyTo(output) } }
+                } finally {
+                    conn.disconnect()
+                }
                 val header = ByteArray(4)
                 val read = FileInputStream(dst).use { it.read(header) }
                 val isZip = read == 4 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() && header[2] == 0x03.toByte() && header[3] == 0x04.toByte()

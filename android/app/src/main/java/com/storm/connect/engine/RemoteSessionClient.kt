@@ -90,7 +90,8 @@ private data class ActiveDownload(
 object PathUtils {
     fun sanitizeFileName(raw: String): String {
         val base = raw.replace('\\', '/').substringAfterLast('/').trim()
-        return base.replace(Regex("""[<>:"/\\|?*\u0000-\u001F]"""), "_").ifBlank { "download.bin" }
+        val clean = base.replace(Regex("""[<>:"/\\|?*\u0000-\u001F]"""), "_")
+        return if (clean.isBlank() || clean == "." || clean == "..") "download.bin" else clean
     }
 
     fun computeParentRemotePath(path: String): String {
@@ -218,9 +219,12 @@ class LanDiscoveryManager(private val selfStormId: String) {
 
 class RemoteSessionClient(
     private val localStormId: String,
-    @Volatile var downloadsDir: File
+    @Volatile var downloadsDir: File,
+    private val lowRamMode: Boolean = false
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var connectJob: Job? = null
+    private val connectLock = Any()
     private var channel: TransportChannel? = null
     private var compositeBitmap: Bitmap? = null
     private val bmpLock = Any()
@@ -257,7 +261,11 @@ class RemoteSessionClient(
         lanDevices: List<DiscoveredLanDevice>,
         promptSecret: suspend (String, String) -> String?
     ) {
-        scope.launch {
+        synchronized(connectLock) {
+            connectJob?.cancel()
+            disconnect()
+            connectJob = scope.launch {
+            var sessionClosed = false
             try {
                 val trimmed = targetInput.trim()
                 val digits = trimmed.filter { it.isDigit() }
@@ -344,11 +352,20 @@ class RemoteSessionClient(
                 audioEnabled = enc.modeLabel != "WssMesh"
                 if (audioEnabled) initAudioTrack()
                 onStatus?.invoke("Connected: $remoteName | SAS: $sessionFingerprint")
-                launch { pingLoop() }
-                receiveLoop(enc)
+                val pingJob = launch { pingLoop() }
+                try {
+                    receiveLoop(enc)
+                } finally {
+                    pingJob.cancel()
+                }
+                sessionClosed = true
             } catch (e: Exception) {
-                onDisconnected?.invoke(e.message ?: "Connection failed")
+                if (!sessionClosed) {
+                    onDisconnected?.invoke(e.message ?: "Connection failed")
+                }
+            } finally {
                 disconnect()
+            }
             }
         }
     }
@@ -410,33 +427,49 @@ class RemoteSessionClient(
 
     private suspend fun connectViaRelay(targetId: String, relayUrl: String): Pair<TransportChannel, SconPacket?> {
         if (relayUrl.isNotBlank()) {
+            var ctrl: WsTransportChannel? = null
+            var pipe: WsTransportChannel? = null
+            var pipeOwned = false
             try {
                 onStatus?.invoke("Connecting via STORM CONNECT Relay...")
-                val ctrl = WsTransportChannel(relayUrl, "WssRelay")
-                if (ctrl.awaitOpen()) {
+                val c = WsTransportChannel(relayUrl, "WssRelay")
+                ctrl = c
+                if (withTimeoutOrNull(8_000) { c.awaitOpen() } == true) {
                     val conn = JSONObject().apply {
                         put("FromStormId", localStormId)
                         put("TargetStormId", targetId)
                     }.toString().toByteArray(Charsets.UTF_8)
-                    ctrl.sendPacket(PacketType.RelayConnect, conn)
+                    c.sendPacket(PacketType.RelayConnect, conn)
 
-                    var token: String? = null
-                    while (true) {
-                        val pkt = ctrl.receivePacket() ?: break
-                        if (pkt.type == PacketType.RelayError) break
-                        if (pkt.type == PacketType.RelayPaired) {
-                            token = JSONObject(String(pkt.payload, Charsets.UTF_8)).getString("SessionToken")
-                            break
+                    val token: String? = withTimeoutOrNull(12_000) {
+                        var found: String? = null
+                        while (true) {
+                            val pkt = c.receivePacket() ?: break
+                            if (pkt.type == PacketType.RelayError) break
+                            if (pkt.type == PacketType.RelayPaired) {
+                                found = JSONObject(String(pkt.payload, Charsets.UTF_8)).getString("SessionToken")
+                                break
+                            }
                         }
+                        found
                     }
-                    ctrl.close()
+                    c.close()
+                    ctrl = null
                     if (token != null) {
                         val pipeUrl = PathUtils.buildRelaySessionUrl(relayUrl, token)
-                        val pipe = WsTransportChannel(pipeUrl, "WssRelay")
-                        if (pipe.awaitOpen()) return pipe to null
+                        val p = WsTransportChannel(pipeUrl, "WssRelay")
+                        pipe = p
+                        if (withTimeoutOrNull(8_000) { p.awaitOpen() } == true) {
+                            pipeOwned = true
+                            return p to null
+                        }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                ctrl?.close()
+                if (!pipeOwned) pipe?.close()
+            }
         }
 
         // Parallel race across Public MQTT-WSS Mesh brokers with signal publish retries
@@ -640,12 +673,14 @@ class RemoteSessionClient(
         val frameW = bb.getInt(0)
         val frameH = bb.getInt(4)
         val count = bb.getShort(8).toInt() and 0xFFFF
-        if (frameW <= 0 || frameH <= 0) return
+        if (frameW <= 0 || frameH <= 0 || frameW > 16384 || frameH > 16384) return
 
+        val bmpCfg = if (lowRamMode) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        var uiSnapshot: Bitmap? = null
         synchronized(bmpLock) {
             if (compositeBitmap == null || compositeBitmap!!.width != frameW || compositeBitmap!!.height != frameH) {
                 compositeBitmap?.recycle()
-                compositeBitmap = Bitmap.createBitmap(frameW, frameH, Bitmap.Config.ARGB_8888)
+                compositeBitmap = Bitmap.createBitmap(frameW, frameH, bmpCfg)
             }
             val canvas = Canvas(compositeBitmap!!)
             var off = 10
@@ -662,8 +697,10 @@ class RemoteSessionClient(
                 }
                 off += 20 + jlen
             }
-            onFrame?.invoke(compositeBitmap!!)
+            // Deliver immutable snapshot copy so UI/RenderThread never reads a bitmap being mutated or recycled
+            uiSnapshot = compositeBitmap!!.copy(bmpCfg, false)
         }
+        uiSnapshot?.let { onFrame?.invoke(it) }
     }
 
     private suspend fun pingLoop() {
@@ -783,48 +820,52 @@ class RemoteSessionClient(
         }
     }
 
-    fun uploadFile(localFile: File, remoteDir: String) {
+    fun uploadFile(localFile: File, remoteDir: String, deleteAfterUpload: Boolean = false) {
         scope.launch {
-            if (!localFile.exists() || !localFile.isFile) return@launch
-            val tid = UUID.randomUUID().toString().replace("-", "")
-            val remotePath = PathUtils.joinRemotePath(remoteDir, localFile.name)
-            val totalSize = localFile.length()
+            try {
+                if (!localFile.exists() || !localFile.isFile) return@launch
+                val tid = UUID.randomUUID().toString().replace("-", "")
+                val remotePath = PathUtils.joinRemotePath(remoteDir, localFile.name)
+                val totalSize = localFile.length()
 
-            val digest = MessageDigest.getInstance("SHA-256")
-            val hashBuf = ByteArray(65536)
-            FileInputStream(localFile).use { fis ->
-                while (true) {
-                    val r = fis.read(hashBuf)
-                    if (r <= 0) break
-                    digest.update(hashBuf, 0, r)
+                val digest = MessageDigest.getInstance("SHA-256")
+                val hashBuf = ByteArray(65536)
+                FileInputStream(localFile).use { fis ->
+                    while (true) {
+                        val r = fis.read(hashBuf)
+                        if (r <= 0) break
+                        digest.update(hashBuf, 0, r)
+                    }
                 }
-            }
-            val sha = digest.digest().joinToString("") { "%02X".format(it) }
+                val sha = digest.digest().joinToString("") { "%02X".format(it) }
 
-            val json = JSONObject().apply {
-                put("TransferId", tid)
-                put("IsUploadToRemote", true)
-                put("RemotePath", remotePath)
-                put("FileName", localFile.name)
-                put("TotalBytes", totalSize)
-                put("Sha256Hex", sha)
-            }.toString().toByteArray(Charsets.UTF_8)
-            channel?.sendPacket(PacketType.FileTransferInit, json)
+                val json = JSONObject().apply {
+                    put("TransferId", tid)
+                    put("IsUploadToRemote", true)
+                    put("RemotePath", remotePath)
+                    put("FileName", localFile.name)
+                    put("TotalBytes", totalSize)
+                    put("Sha256Hex", sha)
+                }.toString().toByteArray(Charsets.UTF_8)
+                channel?.sendPacket(PacketType.FileTransferInit, json)
 
-            val tidBytes = tid.toByteArray(Charsets.US_ASCII)
-            val chunkBuf = ByteArray(ProtocolConstants.FILE_CHUNK_BYTES)
-            FileInputStream(localFile).use { fis ->
-                while (true) {
-                    val len = fis.read(chunkBuf)
-                    if (len <= 0) break
-                    val chunk = ByteArray(36 + len)
-                    System.arraycopy(tidBytes, 0, chunk, 0, 32)
-                    ByteBuffer.wrap(chunk, 32, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(len)
-                    System.arraycopy(chunkBuf, 0, chunk, 36, len)
-                    channel?.sendPacket(PacketType.FileTransferChunk, chunk)
+                val tidBytes = tid.toByteArray(Charsets.US_ASCII)
+                val chunkBuf = ByteArray(ProtocolConstants.FILE_CHUNK_BYTES)
+                FileInputStream(localFile).use { fis ->
+                    while (true) {
+                        val len = fis.read(chunkBuf)
+                        if (len <= 0) break
+                        val chunk = ByteArray(36 + len)
+                        System.arraycopy(tidBytes, 0, chunk, 0, 32)
+                        ByteBuffer.wrap(chunk, 32, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(len)
+                        System.arraycopy(chunkBuf, 0, chunk, 36, len)
+                        channel?.sendPacket(PacketType.FileTransferChunk, chunk)
+                    }
                 }
+                onTransferStatus?.invoke("Uploaded ${localFile.name}")
+            } finally {
+                if (deleteAfterUpload) runCatching { localFile.delete() }
             }
-            onTransferStatus?.invoke("Uploaded ${localFile.name}")
         }
     }
 
@@ -848,6 +889,9 @@ class RemoteSessionClient(
             activeDownloads.values.forEach { dl ->
                 runCatching { dl.stream.flush() }
                 runCatching { dl.stream.close() }
+                if (dl.totalBytes > 0L && dl.receivedBytes < dl.totalBytes) {
+                    runCatching { dl.file.delete() }
+                }
             }
             activeDownloads.clear()
             sessionFingerprint = ""
@@ -860,7 +904,12 @@ class RemoteSessionClient(
     }
 
     fun destroy() {
+        connectJob?.cancel()
         disconnect()
+        synchronized(bmpLock) {
+            compositeBitmap?.recycle()
+            compositeBitmap = null
+        }
         scope.cancel()
     }
 }

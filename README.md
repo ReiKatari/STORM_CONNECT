@@ -4,36 +4,38 @@
 
 <h1 align="center">STORM CONNECT</h1>
 
-<p align="center">Высокоскоростная система удалённого рабочего стола, многомониторного управления, передачи файлов и защищённой ретрансляции трафика экосистемы <b>STORM</b>.</p>
+<p align="center">Высокоскоростная система удаленного рабочего стола, многомониторного управления, передачи файлов и защищенной ретрансляции трафика экосистемы <b>STORM</b>.</p>
 
 ## Ключевые возможности
 
-- **Многомониторный захват DXGI + Delta-кодирование**: Захват экрана через Native DXGI Desktop Duplication с автоматическим переключением между отдельными мониторами и режимом «Все мониторы», плюс потайловое (`64x64`) delta-сжатие и билинейное масштабирование.
-- **Сквозное шифрование (End-to-End) и код безопасности SAS**: Обмен ключами **ECDH P-256**, вывод сессионных ключей через **HKDF-SHA256**, потоковое шифрование **AES-256-GCM** на всех каналах связи (LAN Direct, Direct IP, WSS Relay, WSS Mesh) и симметричный проверочный код **SAS (`XXXX-XXXX-XXXX`)** на обоих устройствах.
+- **Многомониторный захват DXGI + Delta-кодирование**: Захват экрана через Native DXGI Desktop Duplication с автоматическим переключением между отдельными мониторами и режимом «Все мониторы», потайловым (`64x64`) delta-сжатием, билинейным масштабированием и безопасным ограничением потоков ЦП.
+- **Сквозное шифрование (End-to-End) и код безопасности SAS**: Обмен ключами **ECDH P-256**, вывод сессионных ключей через **HKDF-SHA256**, потоковое шифрование **AES-256-GCM** на всех каналах связи (LAN Direct, Direct IP, WSS Relay, WSS Mesh), защита от decompression-бомб и симметричный проверочный код **SAS (`XXXX-XXXX-XXXX`)** на обоих устройствах.
 - **Умный выбор маршрута и подключение без сервера**:
   - Автоматическое обнаружение устройств в локальной сети (**LAN Discovery** по UDP);
   - Прямое соединение по **LAN, VPN (Tailscale / ZeroTier / Radmin / WireGuard), IPv4 и IPv6 Dual-Stack**;
   - Автоматический проброс портов на роутере (**UPnP IGD** + **NAT-PMP**) и определение внешнего адреса через **STUN**;
   - Одноразовый **код приглашения `SC1-...`** - мгновенное подключение по прямому маршруту (LAN -> VPN -> IPv6 -> UPnP IPv4) без собственного сервера;
-  - Встроенная **бессерверная сеть MQTT-over-WSS (`Public Serverless Mesh`)** с автоматическим выбором между публичными TLS-брокерами (`test.mosquitto.org`, `broker.hivemq.com`) для подключения по 9-значному **STORM ID** из любой точки мира;
-  - Опциональный собственный **WSS-ретранслятор** с нулевым знанием содержимого (`StormConnect.Relay`), защитой владения `STORM ID` (`OwnerToken`), очисткой устаревших сессий и встроенным командным узлом.
-- **Полный контроль ввода и системных команд**: Передача координат мыши по всему виртуальному рабочему столу, прокрутка, сочетания клавиш, быстрые действия (`Диспетчер задач`, `Блокировка ПК`, `Win+R`, `Alt+Tab`, снимок экрана) и встроенная вкладка **Инструкция**.
+  - Встроенная **бессерверная сеть MQTT-over-WSS (`Public Serverless Mesh`)** с параллельным подключением через публичные TLS-брокеры (`test.mosquitto.org`, `broker.hivemq.com`) для подключения по 9-значному **STORM ID** из любой точки мира;
+  - Опциональный собственный **WSS-ретранслятор** с нулевым знанием содержимого (`StormConnect.Relay`), защитой владения `STORM ID` (`OwnerToken`), лимитами частоты подключений, фоновой очисткой устаревших сессий и встроенным командным узлом.
+- **Полный контроль ввода и системных команд**: Передача координат мыши по всему виртуальному рабочему столу, прокрутка, сочетания клавиш, передача Unicode-символов, автоматический сброс зажатых клавиш при потере фокуса, быстрые действия (`Диспетчер задач`, `Блокировка ПК`, `Win+R`, `Alt+Tab`, снимок экрана) и встроенная вкладка **Инструкция** с живым поиском.
 - **Двусторонний буфер обмена и передача аудио**: Мгновенная синхронизация текста и изображений с защитой от эха и потоковая передача звука.
-- **Двухпанельный файловый менеджер + Drag-and-Drop**: Просмотр дисков и папок удалённого устройства, загрузка и скачивание файлов потоками по 256 КБ с проверкой SHA-256, а также перетаскивание файлов прямо на окно удалённого экрана.
+- **Двухпанельный файловый менеджер + Drag-and-Drop**: Просмотр дисков и папок удаленного устройства, потоковая загрузка и скачивание по 256 КБ с защитой от обхода каталогов (path traversal) и сквозной проверкой целостности SHA-256, а также перетаскивание файлов прямо на окно удаленного экрана.
 - **Адресная книга и Wake-on-LAN**: Хранение устройств по группам, быстрый запуск сессии и пробуждение спящих ПК по локальной сети (Magic Packet).
-- **Гибкая безопасность**: Одноразовый PIN-код, настраиваемый пароль постоянного неконтролируемого доступа (DPAPI + PBKDF2-SHA256), интерактивное окно подтверждения с выбором прав (управление, буфер обмена, файлы, звук) и журнал аудита сессий.
-- **Единый интерфейс экосистемы STORM (`STORM AURORA FLUID`)**:
+- **Гибкая безопасность**: Одноразовый PIN-код с защитой от перебора, пароль постоянного неконтролируемого доступа (PBKDF2-SHA256 без хранения открытого пароля на хосте), интерактивное окно подтверждения с выбором прав и журнал аудита сессий.
+- **Единый интерфейс экосистемы STORM (`STORM HYPER VELVET`)**:
+  - Компактная сетка `HYPER COMPACT PRO`, бархатное выделение `VELVET NEUMORPH`, тонкая `1px` видимая огранка полей без засветов, жирные названия полей и столбцов, гармоничные кнопки с белым текстом `#FFFFFF` (WCAG AA >= 4.5:1) и многоцветные векторные иконки Закона 61 (палитры для темных тем и светлой `DAY`);
   - **16 языков (включая RTL для العربية и اردو)** с автоматическим определением языка ОС и мгновенным переключением;
-  - **9 тем оформления** (`MIDNIGHT`, `NIGHT`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, `STORM`);
-  - **13 цветов акцента** и **11 шрифтов** (включая встроенные TTF и `Century Gothic` по умолчанию) с динамическим переключением без перезапуска;
-  - Сворачиваемая боковая панель, глобальный статус-футер, каноническая 3-блочная вкладка **О программе**, сворачивание в системный трей, автообновление с проверкой целостности `PE (MZ)` и единый тёмный установщик с полноценным `Uninstall.exe` и поддержкой портативного режима.
-- **Нативный клиент Android (`APK`)**: Совместимый мобильный клиент с поддержкой 16 языков (RTL), 11 шрифтов, масштабированием щипком, переключением мониторов, точным отображением координат касаний, буфером обмена, операциями с файлами (No-SAF защита и встроенный файловый браузер), параллельной гонкой брокеров WSS Mesh, загрузками в `/storage/emulated/0/STORM CONNECT/downloads`, интеграцией с Samsung Game Booster и встроенным автообновлением APK.
+  - **9 тем оформления** (`MIDNIGHT`, `NIGHT`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, `STORM`), **13 цветов акцента** и **11 шрифтов** (`Century Gothic` по умолчанию + встроенные TTF);
+  - 4 канонические вкладки настроек (**Оформление** с живым предпросмотром и выбором масштаба, **Система** с разделением на «Общее STORM» и «Уникальное STORM CONNECT», **Резервная копия** JSON и 3-блочная вкладка **О программе**);
+  - Единая синхронизация профиля оформления экосистемы (`%AppData%\STORM\ecosystem_profile.json`), запуск в единственном экземпляре (Single-Instance), настраиваемое сворачивание в трей по `[X]`, память геометрии окна и поддержка Windows 11 Snap Layouts;
+  - Автообновление с проверкой HTTPS-доменов, заголовка `PE (MZ)`, SHA-256 и подписи Authenticode, плюс единый темный установщик с полноценным `Uninstall.exe` и портативным режимом.
+- **Нативный клиент Android (`APK`)**: Совместимый мобильный клиент в едином стиле `STORM HYPER VELVET` с поддержкой 16 языков (RTL), 9 тем, 13 акцентов, 11 шрифтов, матричного масштабирования щипком с панорамированием, прокрутки двумя пальцами, правого клика долгим нажатием, экранной и аппаратной клавиатуры, резервного копирования JSON, поиска по инструкции, операций с файлами (No-SAF защита и встроенный файловый браузер), адаптации под устройства с малым объемом ОЗУ, загрузок в `/storage/emulated/0/STORM CONNECT/downloads`, интеграции с Samsung Game Booster и встроенного автообновления APK.
 
 ---
 
-## Развёртывание собственного сервера-ретранслятора (`StormConnect.Relay`)
+## Развертывание собственного сервера-ретранслятора (`StormConnect.Relay`)
 
-Проект включает готовый легковесный сервер ретрансляции и UDP-сигнализации в каталоге `src/StormConnect.Relay` и конфигурации в `deploy/`.
+Проект включает легковесный сервер ретрансляции и UDP-сигнализации в каталоге `src/StormConnect.Relay` и конфигурации в `deploy/`.
 
 ### Запуск через Docker Compose
 
@@ -74,4 +76,4 @@ docker compose up -d --build
 
 ## English Summary
 
-**STORM CONNECT** is a high-performance multi-monitor remote desktop, encrypted file transfer, clipboard sync, audio streaming, Wake-on-LAN, and self-hosted WSS relay suite for Windows and Android within the STORM ecosystem. It uses clean-room open protocols (ECDH P-256 + HKDF-SHA256 + AES-256-GCM with symmetric SAS fingerprints), supports 16 languages (including RTL and OS auto-detection), 9 themes, 13 accents, 11 live fonts (`Century Gothic` default with embedded TTFs), a collapsible sidebar, built-in Guide, canonical 3-block About tab, close-to-tray behavior, PE-validated auto-updates, a full dark installer with `Uninstall.exe` and portable mode, an Android client with No-SAF resilience and APK auto-updating, and a deployable Docker/systemd/Nginx relay server with `STORM ID` ownership protection and expired session cleanup.
+**STORM CONNECT** is a high-performance multi-monitor remote desktop, encrypted file transfer, clipboard sync, audio streaming, Wake-on-LAN, and self-hosted WSS relay suite for Windows and Android within the STORM ecosystem. It uses clean-room open protocols (ECDH P-256 + HKDF-SHA256 + AES-256-GCM with symmetric SAS fingerprints), implements the unified **STORM HYPER VELVET** design system (thin 1px faceted bevels, bold field labels, WCAG AA jewel buttons, Law 61 multi-color icons, 9 themes, 13 accents, 11 fonts, 16 languages with RTL and OS auto-detection, live appearance preview, 4 canonical Settings tabs, searchable Guide, and cross-app `ecosystem_profile.json` sync), enforces Single-Instance, configurable close-to-tray, window geometry memory, and Windows 11 Snap Layouts, includes an Authenticode-validated auto-updater and dark Windows installer with `Uninstall.exe` and portable mode, provides a hardened Android client with Matrix pan/zoom, soft/hardware keyboard forwarding, JSON backup, No-SAF resilience, and APK auto-updating, and ships a hardened Docker/systemd/Nginx relay server.

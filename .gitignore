@@ -48,12 +48,19 @@ captures/
 *.pub
 *.mobileprovision
 
+# Local Workspace Agent Councils & Parity Pins
+.agents/
+
 # Temporary & Logs
 *.log
+*.log.*
 *.tmp
 *.bak
-test_*
-temp_*
+*.trx
+TestResults/
+Data/
+portable.marker
+STORM_PORTABLE.txt
 *logcat*
 WORK/
 WORK_PORTABLE_STAGE/

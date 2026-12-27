@@ -197,18 +197,26 @@ class StormCrypto {
 
         fun hashPassword(password: String, salt: ByteArray): String {
             val spec = PBEKeySpec(password.toCharArray(), salt, 100_000, 256)
-            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val key = skf.generateSecret(spec).encoded
-            return Base64.getEncoder().encodeToString(key)
+            return try {
+                val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                val key = skf.generateSecret(spec).encoded
+                Base64.getEncoder().encodeToString(key)
+            } finally {
+                spec.clearPassword()
+            }
         }
 
         fun computeChallengeProof(passwordOrPin: String, salt: ByteArray, nonce: ByteArray): String {
             val spec = PBEKeySpec(passwordOrPin.toCharArray(), salt, 100_000, 256)
-            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val derived = skf.generateSecret(spec).encoded
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(derived, "HmacSHA256"))
-            return Base64.getEncoder().encodeToString(mac.doFinal(nonce))
+            return try {
+                val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                val derived = skf.generateSecret(spec).encoded
+                val mac = Mac.getInstance("HmacSHA256")
+                mac.init(SecretKeySpec(derived, "HmacSHA256"))
+                Base64.getEncoder().encodeToString(mac.doFinal(nonce))
+            } finally {
+                spec.clearPassword()
+            }
         }
 
         fun verifyChallengeProof(storedHashBase64: String, nonce: ByteArray, proofBase64: String?): Boolean {

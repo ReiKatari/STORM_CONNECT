@@ -30,16 +30,27 @@ public sealed class RelayBridgeSession
     public bool InitiatorAttached { get; set; }
     public bool TargetAttached { get; set; }
     public TaskCompletionSource BothConnected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public CancellationTokenSource SessionCts { get; } = new();
     public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
 }
 
-public sealed class RelayHub
+public sealed class RelayHub : IDisposable
 {
     private static readonly TimeSpan UnpairedSessionTtl = TimeSpan.FromSeconds(60);
+    private const int MaxActiveSessions = 2048;
+    private const int MaxConnectPerIpPerMinute = 30;
+    private const int MaxPendingSessionsPerTarget = 6;
 
     private readonly ConcurrentDictionary<string, RelayPeerEntry> _peers = new();
     private readonly ConcurrentDictionary<string, RelayBridgeSession> _sessions = new();
+    private readonly ConcurrentDictionary<string, Queue<DateTime>> _connectRateByIp = new();
+    private readonly Timer _cleanupTimer;
     private long _totalRelayedBytes;
+
+    public RelayHub()
+    {
+        _cleanupTimer = new Timer(_ => CleanupExpiredSessions(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+    }
 
     public int ActivePeerCount => _peers.Count;
     public int ActiveBridgeCount => _sessions.Count;
@@ -57,12 +68,39 @@ public sealed class RelayHub
                 if (_sessions.TryRemove(kv.Key, out var removedSession))
                 {
                     removed++;
+                    try { removedSession.SessionCts.Cancel(); } catch { }
                     TryCloseSocket(removedSession.InitiatorSocket, "session_expired");
                     TryCloseSocket(removedSession.TargetSocket, "session_expired");
                 }
             }
         }
         return removed;
+    }
+
+    private bool CheckConnectRateLimit(string remoteIp, string targetId)
+    {
+        if (_sessions.Count >= MaxActiveSessions) return false;
+        int pendingForTarget = 0;
+        foreach (var s in _sessions.Values)
+            if (s.HostStormId == targetId && !s.BothConnected.Task.IsCompleted)
+                pendingForTarget++;
+        if (pendingForTarget >= MaxPendingSessionsPerTarget) return false;
+
+        var key = string.IsNullOrWhiteSpace(remoteIp) ? "unknown" : remoteIp;
+        var q = _connectRateByIp.GetOrAdd(key, _ => new Queue<DateTime>());
+        var now = DateTime.UtcNow;
+        lock (q)
+        {
+            while (q.Count > 0 && (now - q.Peek()).TotalSeconds > 60) q.Dequeue();
+            if (q.Count >= MaxConnectPerIpPerMinute) return false;
+            q.Enqueue(now);
+        }
+        return true;
+    }
+
+    public void Dispose()
+    {
+        try { _cleanupTimer.Dispose(); } catch { }
     }
 
     public async Task HandleControlSocketAsync(WebSocket ws, string remoteIp, CancellationToken ct)
@@ -93,10 +131,10 @@ public sealed class RelayHub
 
                         if (_peers.TryGetValue(id, out var existing) &&
                             !ReferenceEquals(existing.Channel, channel) &&
-                            existing.Channel.IsConnected &&
-                            !string.IsNullOrEmpty(existing.OwnerToken))
+                            existing.Channel.IsConnected)
                         {
-                            bool tokenOk = !string.IsNullOrEmpty(req.OwnerToken) &&
+                            bool tokenOk = !string.IsNullOrEmpty(existing.OwnerToken) &&
+                                           !string.IsNullOrEmpty(req.OwnerToken) &&
                                            TokensEqual(existing.OwnerToken, req.OwnerToken);
                             if (!tokenOk)
                             {
@@ -137,6 +175,11 @@ public sealed class RelayHub
                         if (!_peers.TryGetValue(targetId, out var targetPeer) || !targetPeer.Channel.IsConnected)
                         {
                             await channel.SendPacketAsync(PacketType.RelayError, Encoding.UTF8.GetBytes($"Peer {targetId} is offline"), ct: ct);
+                            break;
+                        }
+                        if (!CheckConnectRateLimit(remoteIp, targetId))
+                        {
+                            await channel.SendPacketAsync(PacketType.RelayError, Encoding.UTF8.GetBytes("Rate limit exceeded, retry shortly"), ct: ct);
                             break;
                         }
 
@@ -228,16 +271,16 @@ public sealed class RelayHub
             await session.BothConnected.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
 
             var peerSocket = isInitiator ? session.TargetSocket! : session.InitiatorSocket!;
-            await ForwardOpaqueFramesAsync(ws, peerSocket, ct).ConfigureAwait(false);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, session.SessionCts.Token);
+            await ForwardOpaqueFramesAsync(ws, peerSocket, linkedCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (WebSocketException) { }
         finally
         {
             _sessions.TryRemove(token, out _);
+            try { session.SessionCts.Cancel(); } catch { }
             TryCloseSocket(ws, "closed");
-            var other = isInitiator ? session.TargetSocket : session.InitiatorSocket;
-            TryCloseSocket(other, "peer_closed");
         }
     }
 

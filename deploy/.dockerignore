@@ -1,0 +1,14 @@
+.git/
+.github/
+.agents/
+android/
+Assets/
+Files/
+installer/
+scripts/
+tests/
+WORK/
+**/bin/
+**/obj/
+*.user
+*.suo

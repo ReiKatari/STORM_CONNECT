@@ -6,7 +6,12 @@ RUN dotnet publish src/StormConnect.Relay/StormConnect.Relay.csproj -c Release -
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/publish .
+USER app
 ENV STORM_RELAY_PORT=7443
+ENV STORM_RELAY_UDP_PORT=7444
 EXPOSE 7443 7444/udp
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:7443/health || exit 1
 ENTRYPOINT ["dotnet", "StormConnect.Relay.dll"]

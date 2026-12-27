@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
 namespace StormConnect.Desktop.Services;
@@ -11,29 +13,40 @@ public sealed record UpdateCheckResult(
     string LatestVersion,
     string ReleaseNotes,
     string? InstallerDownloadUrl,
-    string? AssetName
+    string? AssetName,
+    string? ExpectedSha256 = null
 );
 
 /// <summary>
 /// STORM Ecosystem Auto-Update Service (Law 9):
 /// Dynamically inspects Assembly.GetName().Version, normalizes to Major.Minor.Build,
-/// checks both stormgamesworld.ru autonomous registry and GitHub Releases API silently.
+/// enforces HTTPS host allowlist, PE (MZ) + optional SHA-256 + Authenticode signature validation.
 /// </summary>
 public static class UpdateService
 {
+    private static readonly string[] AllowedHosts =
+    [
+        "stormgamesworld.ru",
+        "www.stormgamesworld.ru",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
+    ];
+
     private static readonly HttpClient Http = new()
     {
-        Timeout = TimeSpan.FromSeconds(6)
+        Timeout = TimeSpan.FromSeconds(10)
     };
 
     static UpdateService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("STORM-CONNECT-Updater/1.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd($"STORM-CONNECT-Updater/{GetCurrentVersionString()}");
     }
 
     public static Version GetCurrentNormalizedVersion()
     {
-        var raw = typeof(UpdateService).Assembly.GetName().Version ?? new Version(1, 0, 0, 0);
+        var raw = typeof(UpdateService).Assembly.GetName().Version ?? new Version(1, 5, 0, 0);
         return NormalizeVersion(raw);
     }
 
@@ -55,12 +68,22 @@ public static class UpdateService
         return Version.TryParse(clean, out var parsed) ? NormalizeVersion(parsed) : null;
     }
 
+    public static bool IsAllowedDownloadUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        var host = uri.Host;
+        return AllowedHosts.Any(h =>
+            string.Equals(host, h, StringComparison.OrdinalIgnoreCase) ||
+            host.EndsWith("." + h, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
         var curVer = GetCurrentNormalizedVersion();
         var curStr = $"{curVer.Major}.{curVer.Minor}.{curVer.Build}";
 
-        // Try STORM Autonomous Portal first, then GitHub API
         var endpoints = new[]
         {
             "https://stormgamesworld.ru/api/programs/releases?repo=STORM_CONNECT&latest=1",
@@ -91,6 +114,7 @@ public static class UpdateService
 
                 string? dlUrl = null;
                 string? assetName = null;
+                string? expectedSha = null;
                 if (relObj.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var a in assetsProp.EnumerateArray())
@@ -102,14 +126,22 @@ public static class UpdateService
                             dlUrl = a.TryGetProperty("browser_download_url", out var up) ? up.GetString()
                                   : a.TryGetProperty("downloadUrl", out var up2) ? up2.GetString()
                                   : null;
+                            expectedSha = a.TryGetProperty("sha256", out var sp) ? sp.GetString()
+                                        : a.TryGetProperty("digest", out var dp) ? dp.GetString()
+                                        : null;
+                            if (!string.IsNullOrWhiteSpace(expectedSha) && expectedSha.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                                expectedSha = expectedSha["sha256:".Length..];
                             break;
                         }
                     }
                 }
 
+                if (!string.IsNullOrWhiteSpace(dlUrl) && !IsAllowedDownloadUrl(dlUrl))
+                    dlUrl = null;
+
                 bool available = remoteVer > curVer;
                 var latStr = $"{remoteVer.Major}.{remoteVer.Minor}.{remoteVer.Build}";
-                return new UpdateCheckResult(available, curStr, latStr, notes, dlUrl, assetName);
+                return new UpdateCheckResult(available, curStr, latStr, notes, dlUrl, assetName, expectedSha);
             }
             catch
             {
@@ -117,7 +149,7 @@ public static class UpdateService
             }
         }
 
-        return new UpdateCheckResult(false, curStr, curStr, "", null, null);
+        return new UpdateCheckResult(false, curStr, curStr, "", null, null, null);
     }
 
     public static bool IsValidWindowsExecutable(string filePath)
@@ -137,13 +169,40 @@ public static class UpdateService
         }
     }
 
-    public static async Task<string> DownloadInstallerAsync(string url, string fileName, IProgress<double> progress, CancellationToken ct)
+    public static bool HasValidStormOrAuthenticodeSignature(string filePath)
     {
+        try
+        {
+            using var cert = X509CertificateLoader.LoadCertificateFromFile(filePath);
+            if (cert is null) return false;
+            var subject = cert.Subject ?? string.Empty;
+            return subject.Contains("STORM", StringComparison.OrdinalIgnoreCase) || cert.Verify();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static async Task<string> DownloadInstallerAsync(
+        string url,
+        string fileName,
+        IProgress<double> progress,
+        CancellationToken ct,
+        string? expectedSha256 = null)
+    {
+        if (!IsAllowedDownloadUrl(url))
+            throw new InvalidOperationException("Refusing to download update from untrusted or non-HTTPS URL.");
+
         var safeName = string.IsNullOrWhiteSpace(fileName) ? "STORM_CONNECT_Update_Setup.exe" : Path.GetFileName(fileName);
         var tempPath = Path.Combine(Path.GetTempPath(), safeName);
         using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
+        if (resp.RequestMessage?.RequestUri is { } finalUri && !IsAllowedDownloadUrl(finalUri.ToString()))
+            throw new InvalidOperationException("Update redirect resolved to an untrusted host.");
+
         long total = resp.Content.Headers.ContentLength ?? -1;
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
         await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -154,6 +213,7 @@ public static class UpdateService
             while ((read = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
             {
                 await dst.WriteAsync(buf.AsMemory(0, read), ct).ConfigureAwait(false);
+                sha.AppendData(buf, 0, read);
                 readTotal += read;
                 if (total > 0) progress.Report(readTotal * 100.0 / total);
             }
@@ -163,6 +223,22 @@ public static class UpdateService
         {
             try { File.Delete(tempPath); } catch { }
             throw new InvalidDataException("Downloaded installer failed PE (MZ) integrity validation.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(expectedSha256))
+        {
+            var actualHex = Convert.ToHexString(sha.GetHashAndReset());
+            if (!string.Equals(actualHex, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                try { File.Delete(tempPath); } catch { }
+                throw new InvalidDataException("Downloaded installer failed SHA-256 checksum verification.");
+            }
+        }
+
+        if (!HasValidStormOrAuthenticodeSignature(tempPath))
+        {
+            try { File.Delete(tempPath); } catch { }
+            throw new InvalidDataException("Downloaded installer failed STORM Authenticode signature validation.");
         }
 
         progress.Report(100.0);

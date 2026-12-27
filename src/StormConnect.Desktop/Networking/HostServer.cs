@@ -57,6 +57,7 @@ public sealed class HostServer : IAsyncDisposable
     private readonly ConcurrentDictionary<string, HostSessionContext> _activeContexts = new();
     private readonly ConcurrentDictionary<string, Task> _activeSessionTasks = new();
     private readonly ConcurrentDictionary<string, DateTime> _seenMeshTokens = new();
+    private readonly SemaphoreSlim _publicMeshGate = new(4, 4);
     private int _connectedBrokerCount;
 
     public bool IsRelayConnected { get; private set; }
@@ -177,7 +178,7 @@ public sealed class HostServer : IAsyncDisposable
                         using var doc = JsonDocument.Parse(msg.Value.Payload);
                         var token = doc.RootElement.TryGetProperty("Token", out var tp) ? tp.GetString() : null;
                         var fromId = doc.RootElement.TryGetProperty("FromStormId", out var fp) ? fp.GetString() : "Peer";
-                        if (!string.IsNullOrWhiteSpace(token) && _seenMeshTokens.TryAdd(token!, DateTime.UtcNow))
+                        if (!string.IsNullOrWhiteSpace(token) && _seenMeshTokens.Count < 256 && _seenMeshTokens.TryAdd(token!, DateTime.UtcNow))
                         {
                             // Prune old tokens
                             foreach (var kv in _seenMeshTokens)
@@ -213,6 +214,8 @@ public sealed class HostServer : IAsyncDisposable
 
     private async Task HandlePublicMeshSessionAsync(string brokerUrl, string token, string peerStormId, CancellationToken ct)
     {
+        if (!await _publicMeshGate.WaitAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false))
+            return;
         try
         {
             var mqtt = new MqttWssClient();
@@ -226,6 +229,10 @@ public sealed class HostServer : IAsyncDisposable
         catch (Exception ex)
         {
             AuditLogEvent?.Invoke($"Public mesh session error: {ex.Message}");
+        }
+        finally
+        {
+            try { _publicMeshGate.Release(); } catch { }
         }
     }
 
@@ -312,6 +319,12 @@ public sealed class HostServer : IAsyncDisposable
                         var paired = FrameCodec.DeserializeJson<RelayPairedPayload>(pkt.Payload);
                         if (paired is not null)
                             _ = Task.Run(() => ConnectRelaySessionPipeAsync(relayUrl, paired, ct), ct);
+                    }
+                    else if (pkt.Type == PacketType.RelayError)
+                    {
+                        var err = Encoding.UTF8.GetString(pkt.Payload);
+                        AuditLogEvent?.Invoke($"Relay control error: {err}");
+                        break;
                     }
                 }
                 pingCts.Cancel();
@@ -408,13 +421,20 @@ public sealed class HostServer : IAsyncDisposable
                 AllowUnattended: !string.IsNullOrWhiteSpace(unattHash) && unattSalt is not null);
             await channel.SendPacketAsync(PacketType.AuthRequest, FrameCodec.SerializeJson(challenge), ct: ct).ConfigureAwait(false);
 
+            string? cachedPinValue = null;
+            string? cachedPinHash = null;
             bool VerifySecretProof(string? proof)
             {
                 if (string.IsNullOrWhiteSpace(proof)) return false;
                 if (!string.IsNullOrWhiteSpace(unattHash) && CryptoSession.VerifyChallengeProof(unattHash, challengeNonce, proof))
                     return true;
-                var pinHash = CryptoSession.HashPassword(_getPin(), challenge.Salt);
-                return CryptoSession.VerifyChallengeProof(pinHash, challengeNonce, proof);
+                var curPin = _getPin();
+                if (!string.Equals(curPin, cachedPinValue, StringComparison.Ordinal) || cachedPinHash is null)
+                {
+                    cachedPinValue = curPin;
+                    cachedPinHash = CryptoSession.HashPassword(curPin, challenge.Salt);
+                }
+                return CryptoSession.VerifyChallengeProof(cachedPinHash, challengeNonce, proof);
             }
 
             // 3. Receive initial AuthRequest from Client
@@ -445,6 +465,7 @@ public sealed class HostServer : IAsyncDisposable
                     sessionFingerprint), consentCts.Token);
 
                 var authRxTask = channel.ReceivePacketAsync(ct);
+                int failedAuthAttempts = 0;
 
                 while (!authorized)
                 {
@@ -482,6 +503,17 @@ public sealed class HostServer : IAsyncDisposable
                                 authorized = true;
                                 break;
                             }
+                            failedAuthAttempts++;
+                            if (failedAuthAttempts >= 5)
+                            {
+                                consentCts.Cancel();
+                                await channel.SendPacketAsync(
+                                    PacketType.AuthResponse,
+                                    FrameCodec.SerializeJson(new AuthResponsePayload(false, false, Services.LocalizationService.T("StatusWrongPinOrPwd"), perms)),
+                                    ct: ct).ConfigureAwait(false);
+                                return;
+                            }
+                            await Task.Delay(failedAuthAttempts * 350, ct).ConfigureAwait(false);
                             await channel.SendPacketAsync(
                                 PacketType.AuthResponse,
                                 FrameCodec.SerializeJson(new AuthResponsePayload(false, true, Services.LocalizationService.T("StatusWrongPinOrPwd"), perms)),
@@ -576,7 +608,7 @@ public sealed class HostServer : IAsyncDisposable
             audio.StartCapture();
         }
 
-        var activeUploads = new ConcurrentDictionary<string, (FileStream Stream, long TotalBytes, long Received, string Path, string ExpectedSha)>();
+        var activeUploads = new ConcurrentDictionary<string, (FileStream Stream, long TotalBytes, long Received, string Path, string ExpectedSha, IncrementalHash Hasher)>();
 
         // Pipelined bounded queue so frame N+1 captures/encodes concurrently while frame N transmits asynchronously
         var sendQueue = Channel.CreateBounded<(bool IsKey, List<(PacketType Type, byte[] Bytes)> Batch)>(new BoundedChannelOptions(2)
@@ -893,9 +925,25 @@ public sealed class HostServer : IAsyncDisposable
                             {
                                 if (init.IsUploadToRemote)
                                 {
-                                    Directory.CreateDirectory(Path.GetDirectoryName(init.RemotePath) ?? ".");
-                                    var fs = new FileStream(init.RemotePath, FileMode.Create, FileAccess.Write, FileShare.None);
-                                    activeUploads[init.TransferId] = (fs, init.TotalBytes, 0, init.RemotePath, init.Sha256Hex);
+                                    var targetPath = Path.GetFullPath(init.RemotePath);
+                                    var parentDir = Path.GetDirectoryName(targetPath);
+                                    if (!string.IsNullOrWhiteSpace(parentDir))
+                                        Directory.CreateDirectory(parentDir);
+                                    var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                                    var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                                    var tidKey = init.TransferId.Trim();
+                                    activeUploads[tidKey] = (fs, init.TotalBytes, 0, targetPath, init.Sha256Hex, hasher);
+                                    if (init.TotalBytes == 0)
+                                    {
+                                        await fs.DisposeAsync().ConfigureAwait(false);
+                                        var zeroSha = Convert.ToHexString(hasher.GetHashAndReset());
+                                        hasher.Dispose();
+                                        activeUploads.TryRemove(tidKey, out _);
+                                        bool shaOk = string.IsNullOrWhiteSpace(init.Sha256Hex) || string.Equals(zeroSha, init.Sha256Hex, StringComparison.OrdinalIgnoreCase);
+                                        if (!shaOk) { try { File.Delete(targetPath); } catch { } }
+                                        var ack = new FileTransferAckPayload(tidKey, shaOk, 0, shaOk ? "Uploaded" : "SHA-256 mismatch");
+                                        await channel.SendPacketAsync(PacketType.FileTransferAck, FrameCodec.SerializeJson(ack), ct: ct).ConfigureAwait(false);
+                                    }
                                 }
                                 else
                                 {
@@ -908,18 +956,25 @@ public sealed class HostServer : IAsyncDisposable
                     case PacketType.FileTransferChunk:
                         if (ctx.Permissions.AllowFileTransfer && pkt.Payload.Length >= 36)
                         {
-                            var tid = Encoding.ASCII.GetString(pkt.Payload, 0, 32);
+                            var tid = Encoding.ASCII.GetString(pkt.Payload, 0, 32).Trim();
                             int dataLen = BitConverter.ToInt32(pkt.Payload, 32);
+                            if (dataLen < 0 || 36 + dataLen > pkt.Payload.Length)
+                                break;
                             if (activeUploads.TryGetValue(tid, out var st))
                             {
                                 await st.Stream.WriteAsync(pkt.Payload.AsMemory(36, dataLen), ct).ConfigureAwait(false);
+                                st.Hasher.AppendData(pkt.Payload, 36, dataLen);
                                 long rec = st.Received + dataLen;
-                                activeUploads[tid] = (st.Stream, st.TotalBytes, rec, st.Path, st.ExpectedSha);
+                                activeUploads[tid] = (st.Stream, st.TotalBytes, rec, st.Path, st.ExpectedSha, st.Hasher);
                                 if (rec >= st.TotalBytes)
                                 {
                                     await st.Stream.DisposeAsync().ConfigureAwait(false);
+                                    var actualSha = Convert.ToHexString(st.Hasher.GetHashAndReset());
+                                    st.Hasher.Dispose();
                                     activeUploads.TryRemove(tid, out _);
-                                    var ack = new FileTransferAckPayload(tid, true, rec, "Uploaded");
+                                    bool shaOk = string.IsNullOrWhiteSpace(st.ExpectedSha) || string.Equals(actualSha, st.ExpectedSha, StringComparison.OrdinalIgnoreCase);
+                                    if (!shaOk) { try { File.Delete(st.Path); } catch { } }
+                                    var ack = new FileTransferAckPayload(tid, shaOk, rec, shaOk ? "Uploaded" : "SHA-256 integrity mismatch");
                                     await channel.SendPacketAsync(PacketType.FileTransferAck, FrameCodec.SerializeJson(ack), ct: ct).ConfigureAwait(false);
                                 }
                             }
@@ -946,6 +1001,7 @@ public sealed class HostServer : IAsyncDisposable
             foreach (var up in activeUploads.Values)
             {
                 try { await up.Stream.DisposeAsync(); } catch { }
+                try { up.Hasher.Dispose(); } catch { }
             }
             try { await videoTask; } catch { }
             try { await sendTask; } catch { }
@@ -1052,5 +1108,8 @@ public sealed class HostServer : IAsyncDisposable
         foreach (var ch in _activeClients.Values)
             await ch.DisposeAsync().ConfigureAwait(false);
         _activeClients.Clear();
+        try { _relayCts?.Dispose(); } catch { }
+        try { _cts?.Dispose(); } catch { }
+        try { _publicMeshGate.Dispose(); } catch { }
     }
 }

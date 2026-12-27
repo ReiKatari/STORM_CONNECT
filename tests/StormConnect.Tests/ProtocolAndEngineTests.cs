@@ -1229,9 +1229,14 @@ public sealed class ProtocolAndEngineTests
     [Fact]
     public void UpdateService_ValidatesPeMagicBytes_AndNormalizesVersions()
     {
-        Assert.Equal(new Version(1, 4, 0), UpdateService.ParseVersionTag("v1.4.0"));
-        Assert.Equal(new Version(1, 4, 0), UpdateService.ParseVersionTag("1.4.0"));
-        Assert.Equal("1.4.0", UpdateService.GetCurrentVersionString());
+        Assert.Equal(new Version(1, 5, 0), UpdateService.ParseVersionTag("v1.5.0"));
+        Assert.Equal(new Version(1, 5, 0), UpdateService.ParseVersionTag("1.5.0"));
+        Assert.Equal("1.5.0", UpdateService.GetCurrentVersionString());
+
+        Assert.True(UpdateService.IsAllowedDownloadUrl("https://stormgamesworld.ru/api/programs/download/STORM_CONNECT_1.5.0_Setup.exe"));
+        Assert.True(UpdateService.IsAllowedDownloadUrl("https://github.com/ReiKatari/STORM_CONNECT/releases/download/1.5.0/STORM_CONNECT_1.5.0_Setup.exe"));
+        Assert.False(UpdateService.IsAllowedDownloadUrl("http://stormgamesworld.ru/setup.exe"));
+        Assert.False(UpdateService.IsAllowedDownloadUrl("https://evil.example.com/setup.exe"));
 
         string tmpGood = Path.Combine(Path.GetTempPath(), $"sc_test_good_{Guid.NewGuid():N}.exe");
         string tmpBad = Path.Combine(Path.GetTempPath(), $"sc_test_bad_{Guid.NewGuid():N}.exe");
@@ -1255,7 +1260,7 @@ public sealed class ProtocolAndEngineTests
     }
 
     [Fact]
-    public void ProjectMetadata_Version140_ConsistentAcrossAllManifestsAndCsproj()
+    public void ProjectMetadata_Version150_ConsistentAcrossAllManifestsAndCsproj()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "STORM CONNECT.sln")))
@@ -1273,7 +1278,7 @@ public sealed class ProtocolAndEngineTests
         foreach (var rel in csprojs)
         {
             var txt = File.ReadAllText(Path.Combine(root, rel));
-            Assert.Contains("<Version>1.4.0</Version>", txt);
+            Assert.Contains("<Version>1.5.0</Version>", txt);
         }
 
         string[] manifests =
@@ -1284,18 +1289,133 @@ public sealed class ProtocolAndEngineTests
         foreach (var rel in manifests)
         {
             var txt = File.ReadAllText(Path.Combine(root, rel));
-            Assert.Contains("version=\"1.4.0.0\"", txt);
+            Assert.Contains("version=\"1.5.0.0\"", txt);
         }
 
         var gradle = File.ReadAllText(Path.Combine(root, "android/app/build.gradle.kts"));
-        Assert.Contains("versionCode = 140", gradle);
-        Assert.Contains("versionName = \"1.4.0\"", gradle);
+        Assert.Contains("versionCode = 150", gradle);
+        Assert.Contains("versionName = \"1.5.0\"", gradle);
+
+        var ssotCss = Path.Combine(root, "Assets/design/storm_hyper_velvet.css");
+        Assert.True(File.Exists(ssotCss), "Missing Assets/design/storm_hyper_velvet.css");
+        var cssTxt = File.ReadAllText(ssotCss);
+        Assert.Contains("--f-width: 1px", cssTxt);
+        Assert.Contains("prefers-reduced-motion", cssTxt);
+        Assert.Contains("--ico-violet", cssTxt);
 
         var readme = File.ReadAllText(Path.Combine(root, "README.md"));
         Assert.DoesNotContain("emqx", readme, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("STORM AURORA FLUID", readme, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotMatch(new Regex(@"\b\d+\.\d+\.\d+\b"), readme);
         Assert.DoesNotContain("\u2014", readme);
         Assert.DoesNotContain("\u2013", readme);
+    }
+
+    [Fact]
+    public void StormHyperVelvet200_ThemesAccentsIconsFontsAndLqaInvariants()
+    {
+        // 9 ALL CAPS themes with exact manifest palette
+        Assert.Equal(9, ThemeService.Themes.Count);
+        Assert.Equal("MIDNIGHT", ThemeService.Themes[0].Name);
+        Assert.Equal("#191330", ThemeService.Themes[0].CardBg);
+        Assert.Equal("#0E1324", ThemeService.Themes.First(t => t.Name == "FANTASY").BgPrimary);
+        Assert.Equal("#F4F6FB", ThemeService.Themes.First(t => t.Name == "DAY").BgPrimary);
+
+        // 13 accents including #E2E8F0 Platinum, ALL jewel gradients WCAG AA >= 4.5:1 vs #FFFFFF
+        Assert.Equal(13, ThemeService.Accents.Count);
+        Assert.Contains(ThemeService.Accents, a => a.PrimaryHex.Equals("#E2E8F0", StringComparison.OrdinalIgnoreCase));
+        foreach (var acc in ThemeService.Accents)
+        {
+            Assert.True(ThemeService.ComputeContrastRatio(acc.BtnTopHex, "#FFFFFF") >= 4.5, $"Top contrast fail on {acc.Name}");
+            Assert.True(ThemeService.ComputeContrastRatio(acc.BtnBotHex, "#FFFFFF") >= 4.5, $"Bot contrast fail on {acc.Name}");
+        }
+
+        // 11 Law 61 multi-color icon tokens (Dark & DAY WCAG AA >= 4.5:1)
+        Assert.Equal(11, ThemeService.IconPaletteDark.Count);
+        Assert.Equal(11, ThemeService.IconPaletteDay.Count);
+        foreach (var kv in ThemeService.IconPaletteDark)
+            Assert.True(ThemeService.ComputeContrastRatio(kv.Value, "#191330") >= 4.5, $"Dark icon contrast fail: {kv.Key}");
+        foreach (var kv in ThemeService.IconPaletteDay)
+            Assert.True(ThemeService.ComputeContrastRatio(kv.Value, "#FFFFFF") >= 4.5, $"DAY icon contrast fail: {kv.Key}");
+
+        // 11 canonical fonts
+        Assert.Equal(11, ThemeService.Fonts.Count);
+        Assert.Equal("Century Gothic", ThemeService.Fonts[0].DisplayName);
+        Assert.Contains(ThemeService.Fonts, f => f.DisplayName == "Orbitron");
+        Assert.Contains(ThemeService.Fonts, f => f.DisplayName == "Fira Code");
+
+        // Zero legacy codename or banned abbreviations across all 16 languages
+        foreach (var lang in LocalizationService.Languages)
+        {
+            foreach (var kv in LocalizationService.GetAllStringsForLanguage(lang.Code))
+            {
+                Assert.DoesNotContain("STORM AURORA FLUID", kv.Value, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("TaskMgr", kv.Value, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("Low-BW", kv.Value, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    [Fact]
+    public void EcosystemProfileAndBackup_RoundtripPreservesSiblingKeysAndScrubsSecrets()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"sc_eco_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        var ecoPath = Path.Combine(tmpDir, "ecosystem_profile.json");
+        try
+        {
+            // Seed sibling app key to verify non-destructive merge
+            File.WriteAllText(ecoPath, "{\"theme\":\"storm\",\"accent\":\"#06B6D4\",\"font\":\"Manrope\",\"language\":\"de\",\"scale\":\"125\",\"sibling_key\":\"keep_me\"}");
+
+            var store = new SettingsStore(dataDirOverride: Path.Combine(tmpDir, "app"), ecosystemProfilePathOverride: ecoPath);
+            Assert.Equal("STORM", store.Current.Theme);
+            Assert.Equal("Cyan", store.Current.Accent);
+            Assert.Equal("Manrope", store.Current.FontFamily);
+            Assert.Equal("de", store.Current.Language);
+            Assert.Equal("125", store.Current.UiScalePreset);
+
+            store.Current.Theme = "DAY";
+            store.Save(syncEcosystem: true);
+            var rawEco = File.ReadAllText(ecoPath);
+            Assert.Contains("\"sibling_key\": \"keep_me\"", rawEco);
+            Assert.Contains("\"theme\": \"day\"", rawEco);
+            Assert.Contains("\"updated_by\": \"STORM CONNECT\"", rawEco);
+
+            // Backup export must strip sensitive host tokens & DPAPI passwords
+            store.SetUnattendedPassword("MySuperSecret123!");
+            Assert.Null(store.Current.UnattendedProtectedRawBase64);
+            store.UpsertSavedConnection("123456789", "OfficePC", "SavedPeerPass");
+            var backupJson = store.ExportBackupJson(includeAddressBook: true, includeAuditLogs: false);
+            Assert.DoesNotContain(store.Current.RelayOwnerToken, backupJson);
+            Assert.DoesNotContain("SavedPeerPass", backupJson);
+            Assert.Contains("OfficePC", backupJson);
+
+            var store2 = new SettingsStore(dataDirOverride: Path.Combine(tmpDir, "app2"), ecosystemProfilePathOverride: Path.Combine(tmpDir, "eco2.json"));
+            Assert.True(store2.ImportBackupJson(backupJson, importAddressBook: true, importAuditLogs: false));
+            Assert.Equal("DAY", store2.Current.Theme);
+            Assert.Contains(store2.Current.AddressBook, e => e.Alias == "OfficePC" && e.SavedPasswordProtectedBase64 is null);
+        }
+        finally
+        {
+            try { Directory.Delete(tmpDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ProtocolAndVideoDecoder_RejectDecompressionBombAndTruncatedFrames()
+    {
+        var zeros = new byte[128 * 1024];
+        var compressed = FrameCodec.Compress(zeros);
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decompress(compressed, maxOutputBytes: 4096));
+        Assert.Equal(zeros.Length, FrameCodec.Decompress(compressed, maxOutputBytes: 256 * 1024).Length);
+
+        // Truncated video frame and impossible rect count must throw InvalidDataException, never OOM
+        Assert.Throws<InvalidDataException>(() => TileDeltaEncoder.DeserializeVideoUpdate(new byte[4]));
+        var bogus = new byte[12];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bogus.AsSpan(0, 4), 1920);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bogus.AsSpan(4, 4), 1080);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bogus.AsSpan(8, 2), 999);
+        Assert.Throws<InvalidDataException>(() => TileDeltaEncoder.DeserializeVideoUpdate(bogus));
     }
 
     [Fact]

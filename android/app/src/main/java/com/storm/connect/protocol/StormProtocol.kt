@@ -106,6 +106,16 @@ interface TransportChannel {
     fun close()
 }
 
+object StormHttpClients {
+    val wsClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .pingInterval(15, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+    }
+}
+
 object FrameCodec {
     fun encodePlain(type: PacketType, payload: ByteArray, flags: Byte = 0): ByteArray {
         val out = ByteArray(ProtocolConstants.WIRE_HEADER_BYTES + payload.size)
@@ -133,17 +143,25 @@ object FrameCodec {
         return out.toByteArray()
     }
 
-    fun decompress(compressed: ByteArray): ByteArray {
+    fun decompress(compressed: ByteArray, maxOutputBytes: Int = ProtocolConstants.MAX_PACKET_PAYLOAD_BYTES): ByteArray {
         val inflater = Inflater(true) // raw deflate matching .NET DeflateStream
         inflater.setInput(compressed)
-        val out = ByteArrayOutputStream(compressed.size * 2)
+        val out = ByteArrayOutputStream(minOf(compressed.size * 2, 65536))
         val buf = ByteArray(8192)
-        while (!inflater.finished()) {
-            val c = inflater.inflate(buf)
-            if (c == 0 && inflater.needsInput()) break
-            out.write(buf, 0, c)
+        var total = 0
+        try {
+            while (!inflater.finished()) {
+                val c = inflater.inflate(buf)
+                if (c == 0 && inflater.needsInput()) break
+                total += c
+                if (total > maxOutputBytes) {
+                    throw IllegalStateException("Decompressed payload exceeded limit ($maxOutputBytes bytes)")
+                }
+                out.write(buf, 0, c)
+            }
+        } finally {
+            inflater.end()
         }
-        inflater.end()
         return out.toByteArray()
     }
 }
@@ -207,13 +225,9 @@ class TcpTransportChannel(private val socket: Socket, override val modeLabel: St
 }
 
 class WsTransportChannel(url: String, override val modeLabel: String = "WssRelay") : TransportChannel {
-    private val rxChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    private val rxChannel = Channel<ByteArray>(capacity = 128)
     private val openSignal = Channel<Boolean>(1)
-    private val client = OkHttpClient.Builder()
-        .pingInterval(15, TimeUnit.SECONDS)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
+    private val client = StormHttpClients.wsClient
 
     @Volatile
     private var open = false
@@ -279,7 +293,7 @@ class WsTransportChannel(url: String, override val modeLabel: String = "WssRelay
     override fun close() {
         open = false
         try { ws.close(1000, "bye") } catch (_: Exception) {}
-        try { client.dispatcher.executorService.shutdown() } catch (_: Exception) {}
+        rxChannel.close()
     }
 }
 

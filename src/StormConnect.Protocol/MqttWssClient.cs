@@ -13,10 +13,12 @@ namespace StormConnect.Protocol;
 /// </summary>
 public sealed class MqttWssClient : IAsyncDisposable
 {
+    private const int MaxStreamBufferBytes = 4 * 1024 * 1024;
     private readonly ClientWebSocket _ws = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
-    private readonly Channel<(string Topic, byte[] Payload)> _rxMessages = Channel.CreateUnbounded<(string, byte[])>();
+    private readonly Channel<(string Topic, byte[] Payload)> _rxMessages = Channel.CreateBounded<(string, byte[])>(
+        new BoundedChannelOptions(512) { FullMode = BoundedChannelFullMode.Wait, SingleWriter = true });
     private readonly TaskCompletionSource _connAckTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ConcurrentDictionary<ushort, TaskCompletionSource> _pendingSubAcks = new();
     private int _nextPacketId = 1;
@@ -145,6 +147,11 @@ public sealed class MqttWssClient : IAsyncDisposable
 
                 if (res.Count > 0)
                 {
+                    if (streamBuf.Length + res.Count > MaxStreamBufferBytes)
+                    {
+                        CloseReason = "MQTT receive stream buffer exceeded 4 MB safety limit.";
+                        break;
+                    }
                     streamBuf.Position = streamBuf.Length;
                     streamBuf.Write(chunk, 0, res.Count);
                 }
@@ -168,7 +175,7 @@ public sealed class MqttWssClient : IAsyncDisposable
                             break;
                         case 3: // PUBLISH
                             if (TryDecodePublish(hdr, body, out var topic, out var msgPayload))
-                                _rxMessages.Writer.TryWrite((topic, msgPayload));
+                                await _rxMessages.Writer.WriteAsync((topic, msgPayload), ct).ConfigureAwait(false);
                             break;
                     }
                 }
@@ -320,6 +327,7 @@ public sealed class MqttWssClient : IAsyncDisposable
         catch { }
         try { _ws.Dispose(); } catch { }
         try { _cts.Dispose(); } catch { }
+        try { _sendLock.Dispose(); } catch { }
     }
 }
 
@@ -623,6 +631,8 @@ public sealed class MqttPipeTransportChannel : ITransportChannel
                 }
 
                 var entry = _assemblies.GetOrAdd(msgId, _ => (totalLen, 0, new byte[partCount][], DateTime.UtcNow));
+                if (entry.Parts.Length != partCount || entry.TotalLen != totalLen)
+                    continue;
                 if (entry.Parts[partIdx] is null)
                 {
                     entry.Parts[partIdx] = buf.AsSpan(12).ToArray();
@@ -672,6 +682,8 @@ public sealed class MqttPipeTransportChannel : ITransportChannel
             return ValueTask.CompletedTask;
         try { _lifecycleCts.Cancel(); } catch { }
         try { _lifecycleCts.Dispose(); } catch { }
+        try { _txLock.Dispose(); } catch { }
+        try { _reconnectLock.Dispose(); } catch { }
         return _mqtt.DisposeAsync();
     }
 }

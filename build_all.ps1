@@ -10,7 +10,6 @@ $env:STORM_TEST_HEADLESS = "1"
 $baseDir = $PSScriptRoot
 if (-not $baseDir) { $baseDir = "f:\STORM CONNECT" }
 
-$appVersion = "1.4.0"
 $appDisplayName = "STORM CONNECT"
 $filesDir = Join-Path $baseDir "Files"
 $secretsDir = if ($env:STORM_SECRETS_DIR -and (Test-Path $env:STORM_SECRETS_DIR)) { $env:STORM_SECRETS_DIR } else { "F:\STORM ALL PROJECTS\.storm-secrets" }
@@ -19,6 +18,15 @@ $installerProj = Join-Path $baseDir "installer\StormInstaller\StormInstaller.csp
 $payloadDir = Join-Path $baseDir "installer\StormInstaller\Payload"
 $testsProj = Join-Path $baseDir "tests\StormConnect.Tests\StormConnect.Tests.csproj"
 $androidDir = Join-Path $baseDir "android"
+
+# Dynamically resolve version from StormConnect.Desktop.csproj (single source of truth)
+[xml]$deskXml = Get-Content $desktopProj -Encoding UTF8
+$appVersion = ($deskXml.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1).Trim()
+if (-not $appVersion) { throw "Could not resolve <Version> from $desktopProj" }
+
+# Low-CPU & Free-Core Mandate (Global Rule 4: always leave >= 1 full free CPU core, cap at <= 4)
+$maxBuildJobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount - 1))
+$maxGradleWorkers = [Math]::Max(1, [Math]::Min(3, [Environment]::ProcessorCount - 1))
 
 New-Item -ItemType Directory -Path $filesDir -Force | Out-Null
 Get-ChildItem $filesDir -Filter "STORM_CONNECT_*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -31,7 +39,7 @@ Write-Host "=================================================================" -
 
 # 1. Run Unit & Integration Tests
 Write-Host "[1/6] Running automated test suite..." -ForegroundColor Yellow
-dotnet test $testsProj -c Release -m:4 --filter "Category!=ExternalPublicBroker"
+dotnet test $testsProj -c Release "-m:$maxBuildJobs" --filter "Category!=ExternalPublicBroker"
 if ($LASTEXITCODE -ne 0) { throw "Unit tests failed!" }
 
 # 2. Locate STORM SERTIFICATE in CurrentUser\My
@@ -63,7 +71,7 @@ $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\sign
 Write-Host "[2/6] Publishing Windows x64 Self-Contained Desktop App..." -ForegroundColor Yellow
 $pubDir = Join-Path $baseDir "src\StormConnect.Desktop\bin\Release\net10.0-windows\win-x64\publish"
 if (Test-Path $pubDir) { Remove-Item $pubDir -Recurse -Force }
-dotnet publish $desktopProj -c Release -r win-x64 --self-contained true -m:4 -p:PublishSingleFile=false
+dotnet publish $desktopProj -c Release -r win-x64 --self-contained true "-m:$maxBuildJobs" -p:PublishSingleFile=false
 if ($LASTEXITCODE -ne 0) { throw "Desktop publish failed!" }
 
 $exePath = Join-Path $pubDir "STORM CONNECT.exe"
@@ -91,7 +99,7 @@ $payloadZip = Join-Path $payloadDir "Payload.zip"
 if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
 Compress-Archive -Path "$pubDir\*" -DestinationPath $payloadZip -CompressionLevel Optimal -Force
 
-dotnet publish $installerProj -c Release -r win-x64 --self-contained true -m:4 -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet publish $installerProj -c Release -r win-x64 --self-contained true "-m:$maxBuildJobs" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 if ($LASTEXITCODE -ne 0) { throw "Installer publish failed!" }
 
 $rawSetupExe = Join-Path $baseDir "installer\StormInstaller\bin\Release\net10.0-windows\win-x64\publish\STORM_CONNECT_${appVersion}_Setup.exe"
@@ -121,7 +129,7 @@ if ($env:JAVA_HOME) { $env:Path = "$env:JAVA_HOME\bin;$env:Path" }
 
 Push-Location $androidDir
 try {
-    & .\gradlew.bat testDebugUnitTest assembleRelease --max-workers=3 "-Dorg.gradle.priority=low" --no-daemon
+    & .\gradlew.bat testDebugUnitTest assembleRelease "--max-workers=$maxGradleWorkers" "-Dorg.gradle.priority=low" --no-daemon
     if ($LASTEXITCODE -ne 0) { throw "Android Gradle test/build failed!" }
 } finally {
     Pop-Location

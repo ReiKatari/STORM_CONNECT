@@ -20,7 +20,7 @@ using Button = System.Windows.Controls.Button;
 namespace StormConnect.Desktop.Views;
 
 public sealed record FileGridRow(string Name, string FullPath, bool IsDirectory, long SizeBytes, string SizeDisplay, string ModifiedDisplay);
-public sealed record AddressGridRow(AddressBookEntry Entry, string Alias, string FormattedId, string HostOrIp, string Group, string MacAddress, string AuthDisplay, string ConnectLabel, string WolLabel);
+public sealed record AddressGridRow(AddressBookEntry Entry, string Alias, string FormattedId, string HostOrIp, string Group, string MacAddress, string AuthDisplay, string ConnectLabel, string WolLabel, string DeleteLabel);
 public sealed record AuditGridRow(string TimestampDisplay, string Peer, string Mode, string Action);
 
 public partial class MainWindow : Window
@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private int _currentQuality = 75;
     private bool _audioEnabled = true;
     private bool _isFullscreen;
+    private WindowState _preFullscreenState = WindowState.Normal;
     private bool _sidebarCollapsed;
     private bool _initializingUi = true;
     private bool _formattingStormId;
@@ -45,6 +46,22 @@ public partial class MainWindow : Window
     private DateTime _lastMouseMoveSent = DateTime.MinValue;
     private UpdateCheckResult? _pendingUpdate;
     private CancellationTokenSource? _updateDlCts;
+    private readonly HashSet<ushort> _pressedRemoteVks = [];
+
+    private static readonly (string Key, double Factor)[] ScalePresets =
+    [
+        ("auto", 1.00),
+        ("75",   0.75),
+        ("85",   0.85),
+        ("100",  1.00),
+        ("115",  1.15),
+        ("125",  1.25),
+        ("150",  1.50),
+        ("175",  1.75),
+        ("200",  2.00)
+    ];
+
+    private static readonly int[] UpdateIntervalsHours = [6, 12, 24, 72, 168];
 
     private string? _lanIp;
     private string? _vpnIp;
@@ -63,9 +80,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        var wa = SystemParameters.WorkArea;
-        Width = Math.Min(1480, wa.Width - 24);
-        Height = Math.Min(860, wa.Height - 24);
+        RestoreWindowPlacement();
 
         RegeneratePin();
         InitializeSelectors();
@@ -81,6 +96,58 @@ public partial class MainWindow : Window
 
         _ = RefreshServerlessConnectivityAsync();
         _ = CheckUpdatesSilentlyAsync();
+    }
+
+    public void RestoreFromTrayOrBackground()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = App.Settings.Current.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        var s = App.Settings.Current;
+        var wa = SystemParameters.WorkArea;
+        double targetW = s.WindowWidth is >= 960 and <= 7680 ? s.WindowWidth.Value : Math.Min(1480, wa.Width - 24);
+        double targetH = s.WindowHeight is >= 640 and <= 4320 ? s.WindowHeight.Value : Math.Min(860, wa.Height - 24);
+        Width = Math.Min(targetW, wa.Width);
+        Height = Math.Min(targetH, wa.Height);
+
+        if (s.WindowLeft.HasValue && s.WindowTop.HasValue)
+        {
+            double vx = SystemParameters.VirtualScreenLeft;
+            double vy = SystemParameters.VirtualScreenTop;
+            double vw = SystemParameters.VirtualScreenWidth;
+            double vh = SystemParameters.VirtualScreenHeight;
+            double clampedLeft = Math.Clamp(s.WindowLeft.Value, vx, Math.Max(vx, vx + vw - Math.Min(Width, 240)));
+            double clampedTop = Math.Clamp(s.WindowTop.Value, vy, Math.Max(vy, vy + vh - 120));
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = clampedLeft;
+            Top = clampedTop;
+        }
+        if (s.WindowMaximized)
+            WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowPlacement()
+    {
+        var s = App.Settings.Current;
+        bool isMax = WindowState == WindowState.Maximized;
+        s.WindowMaximized = isMax;
+        var rect = isMax ? RestoreBounds : new Rect(Left, Top, Width, Height);
+        if (rect.Width >= 960 && rect.Height >= 640)
+        {
+            s.WindowLeft = Math.Round(rect.Left);
+            s.WindowTop = Math.Round(rect.Top);
+            s.WindowWidth = Math.Round(rect.Width);
+            s.WindowHeight = Math.Round(rect.Height);
+        }
+        App.Settings.Save(syncEcosystem: false);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -99,6 +166,26 @@ public partial class MainWindow : Window
     private IntPtr WndProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int WM_DROPFILES = 0x0233;
+        const int WM_NCHITTEST = 0x0084;
+        const int HTMAXBUTTON = 9;
+
+        // Law 70: Native Windows 11 Snap Layouts when hovering Maximize button
+        if (msg == WM_NCHITTEST && BtnMaximize is not null && BtnMaximize.IsVisible && !_isFullscreen)
+        {
+            int x = unchecked((short)((long)lParam & 0xFFFF));
+            int y = unchecked((short)(((long)lParam >> 16) & 0xFFFF));
+            try
+            {
+                var pt = BtnMaximize.PointFromScreen(new System.Windows.Point(x, y));
+                if (pt.X >= 0 && pt.Y >= 0 && pt.X <= BtnMaximize.ActualWidth && pt.Y <= BtnMaximize.ActualHeight)
+                {
+                    handled = true;
+                    return new IntPtr(HTMAXBUTTON);
+                }
+            }
+            catch { }
+        }
+
         if (msg == WM_DROPFILES)
         {
             uint count = DragQueryFile(wParam, 0xFFFFFFFF, null, 0);
@@ -128,6 +215,8 @@ public partial class MainWindow : Window
 
         CmbFont.ItemsSource = ThemeService.Fonts;
         CmbFont.SelectedItem = ThemeService.CurrentFont;
+
+        CmbUpdateInterval.ItemsSource = UpdateIntervalsHours.Select(h => $"{h} h").ToList();
     }
 
     private void RebuildLanguageCombo()
@@ -285,18 +374,61 @@ public partial class MainWindow : Window
         ChkPermFiles.IsChecked = s.DefaultAllowFileTransfer;
         ChkPermAudio.IsChecked = s.DefaultAllowAudio;
         ChkPermSystem.IsChecked = s.DefaultAllowSystemActions;
+        ChkCloseToTray.IsChecked = s.CloseToTray;
+        ChkStartMinimized.IsChecked = s.StartMinimizedToTray;
+        ChkSyncEcoProfile.IsChecked = s.SyncEcosystemProfile;
+        ChkReducedMotion.IsChecked = s.ReducedMotion;
+
+        int intIdx = Array.IndexOf(UpdateIntervalsHours, s.AutoCheckUpdateHours);
+        CmbUpdateInterval.SelectedIndex = intIdx >= 0 ? intIdx : 2;
+
         CmbConnMethod.SelectedIndex = Math.Clamp(s.ConnectionMethodIndex, 0, 3);
-        SliderUiScale.Value = Math.Clamp(s.UiScale, 0.80, 1.35);
-        UiScaleTransform.ScaleX = SliderUiScale.Value;
-        UiScaleTransform.ScaleY = SliderUiScale.Value;
-        TxtScaleVal.Text = $"{Math.Round(SliderUiScale.Value * 100)}%";
+        RebuildScaleCombo();
+        ApplyUiScale(s.UiScalePreset, s.UiScale);
         ApplySidebarState(s.SidebarCollapsed);
+        UpdateAppearancePreview();
+    }
+
+    private void RebuildScaleCombo()
+    {
+        bool prev = _initializingUi;
+        _initializingUi = true;
+        try
+        {
+            var labels = ScalePresets.Select(p => p.Key == "auto" ? LocalizationService.T("ScaleAuto") : $"{p.Key}%").ToList();
+            CmbUiScale.ItemsSource = labels;
+            string preset = string.IsNullOrWhiteSpace(App.Settings.Current.UiScalePreset) ? "auto" : App.Settings.Current.UiScalePreset;
+            int idx = Array.FindIndex(ScalePresets, p => string.Equals(p.Key, preset, StringComparison.OrdinalIgnoreCase));
+            CmbUiScale.SelectedIndex = idx >= 0 ? idx : 0;
+        }
+        finally
+        {
+            _initializingUi = prev;
+        }
+    }
+
+    private void ApplyUiScale(string preset, double fallbackFactor)
+    {
+        var match = ScalePresets.FirstOrDefault(p => string.Equals(p.Key, preset, StringComparison.OrdinalIgnoreCase));
+        double scale = string.IsNullOrEmpty(match.Key) ? Math.Clamp(fallbackFactor, 0.75, 2.0) : match.Factor;
+        UiScaleTransform.ScaleX = scale;
+        UiScaleTransform.ScaleY = scale;
+        TxtScaleVal.Text = $"{Math.Round(scale * 100)}%";
+    }
+
+    private void UpdateAppearancePreview()
+    {
+        if (TxtPreviewThemeVal is null) return;
+        TxtPreviewThemeVal.Text = ThemeService.CurrentTheme.Name;
+        TxtPreviewAccentVal.Text = ThemeService.CurrentAccent.Name;
+        TxtPreviewFontVal.Text = ThemeService.CurrentFont.DisplayName;
+        TxtPreviewLangVal.Text = LocalizationService.GetEndonym(LocalizationService.CurrentLanguage);
     }
 
     private void ApplySidebarState(bool collapsed)
     {
         _sidebarCollapsed = collapsed;
-        SidebarCol.Width = new GridLength(collapsed ? 64 : 232);
+        SidebarCol.Width = new GridLength(collapsed ? 56 : 204);
         var labelVis = collapsed ? Visibility.Collapsed : Visibility.Visible;
         TxtNavDashboard.Visibility = labelVis;
         TxtNavViewer.Visibility = labelVis;
@@ -389,9 +521,45 @@ public partial class MainWindow : Window
         TxtGuideAndroidBody.Text = T("GuideAndroidBody");
 
         TxtSubTabAppearance.Text = T("SubTabAppearance");
-        TxtSubTabSecurity.Text = T("SubTabSecurity");
+        TxtSubTabSystem.Text = T("SubTabSystem");
+        TxtSubTabBackup.Text = T("SubTabBackup");
         TxtSubTabAbout.Text = T("SubTabAbout");
         TxtAppearanceNote.Text = T("AppearanceNote");
+        TxtPreviewTitle.Text = T("AppearancePreviewTitle");
+        TxtPreviewHint.Text = T("AppearancePreviewHint");
+        TxtPreviewPrimaryBtn.Text = T("PreviewPrimaryBtn");
+        TxtPreviewEmeraldBtn.Text = T("PreviewEmeraldBtn");
+        TxtPreviewAmberBtn.Text = T("PreviewAmberBtn");
+        TxtPreviewDangerBtn.Text = T("PreviewDangerBtn");
+        ChkReducedMotion.Content = T("ReducedMotionLabel");
+        RebuildScaleCombo();
+
+        TxtSystemGeneralTitle.Text = T("SystemGeneralTitle");
+        TxtSystemAppTitle.Text = T("SystemAppTitle");
+        ChkCloseToTray.Content = T("CloseToTrayLabel");
+        ChkStartMinimized.Content = T("StartMinimizedLabel");
+        ChkSyncEcoProfile.Content = T("SyncEcoProfileLabel");
+        TxtLabelUpdateInterval.Text = T("AutoUpdateIntervalLabel");
+        TxtSystemCheckUpdates.Text = T("CheckUpdates");
+        TxtSystemOpenData.Text = T("OpenDataFolderBtn");
+
+        TxtBackupOverviewTitle.Text = T("BackupOverviewTitle");
+        TxtBackupOverviewDesc.Text = T("BackupOverviewDesc");
+        TxtBackupLayersTitle.Text = T("BackupLayersTitle");
+        ChkBackupBook.Content = T("BackupIncludeBook");
+        ChkBackupAudit.Content = T("BackupIncludeAudit");
+        TxtBtnBackupExport.Text = T("BackupExportBtn");
+        TxtBtnBackupImport.Text = T("BackupImportBtn");
+        TxtBtnBackupSyncEco.Text = T("BackupSyncEcoNowBtn");
+        TxtBackupOpenData.Text = T("OpenDataFolderBtn");
+
+        TxtGuideSearch.ToolTip = T("GuideSearchPlaceholder");
+        TxtGuideNoMatches.Text = T("GuideNoMatches");
+        BtnSendChat.ToolTip = T("SendLabel");
+        TxtFooterCenter.Text = _clientSession?.IsConnected == true
+            ? LocalizationService.LocalizeMode(_clientSession.Telemetry.Mode)
+            : T("FooterCenterReady");
+
         TxtAboutCheckUpdates.Text = T("CheckUpdates");
         TxtKpiLabelVersion.Text = T("AboutKpiVersion");
         TxtKpiLabelPlatform.Text = T("AboutKpiPlatform");
@@ -404,6 +572,7 @@ public partial class MainWindow : Window
         TxtAboutAckTitle.Text = T("AboutAckTitle");
         TxtAboutAckBody.Text = T("AboutAckBody");
         UpdateFooterLeft();
+        UpdateAppearancePreview();
         TxtFooterRight.Text = $"{DateTime.Now:dd.MM.yyyy}  |  {UpdateService.GetCurrentVersionString()}";
 
         TxtLabelMyId.Text = T("MyStormId");
@@ -559,9 +728,12 @@ public partial class MainWindow : Window
         var ff = new System.Windows.Media.FontFamily(ThemeService.CurrentFont.WpfFamily);
         FontFamily = ff;
         System.Windows.Documents.TextElement.SetFontFamily(this, ff);
-        AuroraBackdrop.Visibility = ThemeService.CurrentTheme.HasAuroraFx ? Visibility.Visible : Visibility.Collapsed;
+        AuroraBackdrop.Visibility = ThemeService.CurrentTheme.HasAuroraFx && !ThemeService.IsReducedMotionEffective
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         TelemetryChart.Redraw();
         RebuildMonitorPills();
+        UpdateAppearancePreview();
     }
 
     private void UpdateRelayBadge(bool online)
@@ -853,8 +1025,33 @@ public partial class MainWindow : Window
     {
         if (PaneSettingsAppearance is null) return;
         PaneSettingsAppearance.Visibility = SubTabAppearance.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        PaneSettingsSecurity.Visibility = SubTabSecurity.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PaneSettingsSystem.Visibility = SubTabSystem.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PaneSettingsBackup.Visibility = SubTabBackup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PaneSettingsAbout.Visibility = SubTabAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void TxtGuideSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (CardGuideQuick is null) return;
+        string q = TxtGuideSearch.Text.Trim();
+        var cards = new (Border Card, TextBlock Title, TextBlock Body)[]
+        {
+            (CardGuideQuick, TxtGuideQuickTitle, TxtGuideQuickBody),
+            (CardGuideAuth, TxtGuideAuthTitle, TxtGuideAuthBody),
+            (CardGuideFiles, TxtGuideFilesTitle, TxtGuideFilesBody),
+            (CardGuideRelay, TxtGuideRelayTitle, TxtGuideRelayBody),
+            (CardGuideAndroid, TxtGuideAndroidTitle, TxtGuideAndroidBody)
+        };
+        int visibleCount = 0;
+        foreach (var (card, title, body) in cards)
+        {
+            bool match = string.IsNullOrEmpty(q) ||
+                         title.Text.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                         body.Text.Contains(q, StringComparison.OrdinalIgnoreCase);
+            card.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            if (match) visibleCount++;
+        }
+        TxtGuideNoMatches.Visibility = visibleCount == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -914,10 +1111,17 @@ public partial class MainWindow : Window
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
-        if (_tray is not null && !_tray.IsQuittingFromTray)
+        SaveWindowPlacement();
+        if (App.Settings.Current.CloseToTray && _tray is not null && !_tray.IsQuittingFromTray)
         {
             e.Cancel = true;
             Hide();
+            return;
+        }
+        if (_tray is not null && !_tray.IsQuittingFromTray)
+        {
+            e.Cancel = true;
+            ShutdownCompletely();
         }
     }
 
@@ -956,7 +1160,7 @@ public partial class MainWindow : Window
         if (_initializingUi || CmbTheme.SelectedItem is not StormThemePalette t) return;
         App.Settings.Current.Theme = t.Name;
         App.Settings.Save();
-        ThemeService.Apply(t.Name, ThemeService.CurrentAccent.Name, ThemeService.CurrentFont.DisplayName);
+        ThemeService.Apply(t.Name, ThemeService.CurrentAccent.Name, ThemeService.CurrentFont.DisplayName, App.Settings.Current.ReducedMotion);
         ApplyThemeVisuals();
     }
 
@@ -965,7 +1169,7 @@ public partial class MainWindow : Window
         if (_initializingUi || CmbAccent.SelectedItem is not StormAccentOption a) return;
         App.Settings.Current.Accent = a.Name;
         App.Settings.Save();
-        ThemeService.Apply(ThemeService.CurrentTheme.Name, a.Name, ThemeService.CurrentFont.DisplayName);
+        ThemeService.Apply(ThemeService.CurrentTheme.Name, a.Name, ThemeService.CurrentFont.DisplayName, App.Settings.Current.ReducedMotion);
         ApplyThemeVisuals();
     }
 
@@ -974,7 +1178,7 @@ public partial class MainWindow : Window
         if (_initializingUi || CmbFont.SelectedItem is not StormFontOption f) return;
         App.Settings.Current.FontFamily = f.DisplayName;
         App.Settings.Save();
-        ThemeService.Apply(ThemeService.CurrentTheme.Name, ThemeService.CurrentAccent.Name, f.DisplayName);
+        ThemeService.Apply(ThemeService.CurrentTheme.Name, ThemeService.CurrentAccent.Name, f.DisplayName, App.Settings.Current.ReducedMotion);
         ApplyThemeVisuals();
     }
 
@@ -1257,9 +1461,11 @@ public partial class MainWindow : Window
         _isFullscreen = full;
         if (full)
         {
+            _preFullscreenState = WindowState;
             TitleBarRow.Height = new GridLength(0);
             TitleBarBorder.Visibility = Visibility.Collapsed;
             TopHeaderBorder.Visibility = Visibility.Collapsed;
+            FooterRow.Height = new GridLength(0);
             FooterBorder.Visibility = Visibility.Collapsed;
             SidebarCol.Width = new GridLength(0);
             SidebarBorder.Visibility = Visibility.Collapsed;
@@ -1272,20 +1478,35 @@ public partial class MainWindow : Window
         }
         else
         {
-            TitleBarRow.Height = new GridLength(40);
+            TitleBarRow.Height = new GridLength(36);
             TitleBarBorder.Visibility = Visibility.Visible;
             TopHeaderBorder.Visibility = Visibility.Visible;
+            FooterRow.Height = new GridLength(28);
             FooterBorder.Visibility = Visibility.Visible;
-            SidebarCol.Width = new GridLength(_sidebarCollapsed ? 64 : 232);
+            SidebarCol.Width = new GridLength(_sidebarCollapsed ? 56 : 204);
             SidebarBorder.Visibility = Visibility.Visible;
-            MainContentGrid.Margin = new Thickness(16);
+            MainContentGrid.Margin = new Thickness(14);
             ViewerToolbarBorder.Visibility = Visibility.Visible;
             RemoteViewportHost.BorderThickness = new Thickness(1);
-            RemoteViewportHost.CornerRadius = new CornerRadius(10);
+            RemoteViewportHost.CornerRadius = new CornerRadius(9);
             FullscreenOverlayBar.Visibility = Visibility.Collapsed;
-            WindowState = WindowState.Normal;
+            WindowState = _preFullscreenState == WindowState.Minimized ? WindowState.Normal : _preFullscreenState;
         }
     }
+
+    private void ReleaseHeldRemoteKeys()
+    {
+        if (_clientSession is null || !_clientSession.IsConnected || _pressedRemoteVks.Count == 0)
+        {
+            _pressedRemoteVks.Clear();
+            return;
+        }
+        foreach (var vk in _pressedRemoteVks.ToArray())
+            _ = _clientSession.SendKeyAsync(new KeyEventData(vk, 0, true, false, null));
+        _pressedRemoteVks.Clear();
+    }
+
+    private void Window_Deactivated(object? sender, EventArgs e) => ReleaseHeldRemoteKeys();
 
     private async void BtnDisconnect_Click(object sender, RoutedEventArgs e)
     {
@@ -1372,6 +1593,7 @@ public partial class MainWindow : Window
         if (k == Key.Escape && _isFullscreen) return;
         ushort vk = (ushort)KeyInterop.VirtualKeyFromKey(k);
         bool ext = k is Key.Insert or Key.Delete or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.LWin or Key.RWin;
+        _pressedRemoteVks.Add(vk);
         _ = _clientSession.SendKeyAsync(new KeyEventData(vk, 0, false, ext, null));
         e.Handled = true;
     }
@@ -1382,11 +1604,24 @@ public partial class MainWindow : Window
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         ushort vk = (ushort)KeyInterop.VirtualKeyFromKey(k);
         bool ext = k is Key.Insert or Key.Delete or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Right or Key.Up or Key.Down or Key.LWin or Key.RWin;
+        _pressedRemoteVks.Remove(vk);
         _ = _clientSession.SendKeyAsync(new KeyEventData(vk, 0, true, ext, null));
         e.Handled = true;
     }
 
-    private void RemoteScreen_TextInput(object sender, TextCompositionEventArgs e) { }
+    private void RemoteScreen_TextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (_clientSession is null || !_clientSession.IsConnected || string.IsNullOrEmpty(e.Text)) return;
+        // Forward non-ASCII / IME composed Unicode characters when KeyDown was not handled
+        foreach (char ch in e.Text)
+        {
+            if (ch >= 0x80)
+            {
+                _ = _clientSession.SendKeyAsync(new KeyEventData(0, 0, false, false, ch));
+                _ = _clientSession.SendKeyAsync(new KeyEventData(0, 0, true, false, ch));
+            }
+        }
+    }
     #endregion
 
     #region File Manager & Drag-and-Drop
@@ -1508,6 +1743,7 @@ public partial class MainWindow : Window
         string q = TxtBookSearch.Text.Trim();
         string connLbl = LocalizationService.T("ConnectBtn");
         string wolLbl = LocalizationService.T("WakeOnLan");
+        string delLbl = LocalizationService.T("DeleteLabel");
         string defGroup = LocalizationService.T("DefaultGroup");
         string authPwd = LocalizationService.T("AuthSavedPwd");
         string authPin = LocalizationService.T("AuthPinOnly");
@@ -1525,7 +1761,8 @@ public partial class MainWindow : Window
                 x.MacAddress,
                 !string.IsNullOrWhiteSpace(x.SavedPasswordProtectedBase64) ? authPwd : authPin,
                 connLbl,
-                wolLbl))
+                wolLbl,
+                delLbl))
             .ToList();
         GridAddressBook.ItemsSource = items;
     }
@@ -1658,15 +1895,122 @@ public partial class MainWindow : Window
         App.Settings.Save();
     }
 
-    private void SliderUiScale_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void CmbUiScale_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_initializingUi || UiScaleTransform is null) return;
-        double scale = Math.Round(e.NewValue, 2);
-        UiScaleTransform.ScaleX = scale;
-        UiScaleTransform.ScaleY = scale;
-        TxtScaleVal.Text = $"{Math.Round(scale * 100)}%";
-        App.Settings.Current.UiScale = scale;
+        if (_initializingUi || CmbUiScale.SelectedIndex < 0 || CmbUiScale.SelectedIndex >= ScalePresets.Length) return;
+        var (key, factor) = ScalePresets[CmbUiScale.SelectedIndex];
+        App.Settings.Current.UiScalePreset = key;
+        App.Settings.Current.UiScale = factor;
+        ApplyUiScale(key, factor);
         App.Settings.Save();
+    }
+
+    private void ChkReducedMotion_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializingUi) return;
+        App.Settings.Current.ReducedMotion = ChkReducedMotion.IsChecked == true;
+        App.Settings.Save();
+        ThemeService.Apply(ThemeService.CurrentTheme.Name, ThemeService.CurrentAccent.Name, ThemeService.CurrentFont.DisplayName, App.Settings.Current.ReducedMotion);
+        ApplyThemeVisuals();
+    }
+
+    private void ChkSystemGeneral_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializingUi) return;
+        var s = App.Settings.Current;
+        s.CloseToTray = ChkCloseToTray.IsChecked == true;
+        s.StartMinimizedToTray = ChkStartMinimized.IsChecked == true;
+        s.SyncEcosystemProfile = ChkSyncEcoProfile.IsChecked == true;
+        App.Settings.Save(syncEcosystem: s.SyncEcosystemProfile);
+    }
+
+    private void CmbUpdateInterval_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializingUi || CmbUpdateInterval.SelectedIndex < 0 || CmbUpdateInterval.SelectedIndex >= UpdateIntervalsHours.Length) return;
+        App.Settings.Current.AutoCheckUpdateHours = UpdateIntervalsHours[CmbUpdateInterval.SelectedIndex];
+        App.Settings.Save(syncEcosystem: false);
+    }
+
+    private void BtnOpenDataFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(App.Settings.DataDirectory);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{App.Settings.DataDirectory}\"") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private void BtnBackupExport_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "JSON Backup (*.json)|*.json",
+            FileName = $"STORM_CONNECT_Backup_{DateTime.Now:yyyyMMdd_HHmm}.json"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            try
+            {
+                var json = App.Settings.ExportBackupJson(ChkBackupBook.IsChecked == true, ChkBackupAudit.IsChecked == true);
+                File.WriteAllText(dlg.FileName, json, System.Text.Encoding.UTF8);
+                TxtBackupStatus.Text = LocalizationService.T("BackupExportedOk");
+            }
+            catch (Exception ex)
+            {
+                TxtBackupStatus.Text = $"{LocalizationService.T("FileError")}: {ex.Message}";
+            }
+        }
+    }
+
+    private void BtnBackupImport_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "JSON Backup (*.json)|*.json"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            try
+            {
+                var raw = File.ReadAllText(dlg.FileName, System.Text.Encoding.UTF8);
+                if (App.Settings.ImportBackupJson(raw, ChkBackupBook.IsChecked == true, ChkBackupAudit.IsChecked == true))
+                {
+                    LocalizationService.SetLanguage(App.Settings.Current.Language);
+                    ThemeService.Apply(App.Settings.Current.Theme, App.Settings.Current.Accent, App.Settings.Current.FontFamily, App.Settings.Current.ReducedMotion);
+                    _initializingUi = true;
+                    LoadSettingsToUi();
+                    CmbTheme.SelectedItem = ThemeService.CurrentTheme;
+                    CmbAccent.SelectedItem = ThemeService.CurrentAccent;
+                    CmbFont.SelectedItem = ThemeService.CurrentFont;
+                    ApplyLocalization();
+                    ApplyThemeVisuals();
+                    _initializingUi = false;
+                    TxtBackupStatus.Text = LocalizationService.T("BackupImportedOk");
+                }
+                else
+                {
+                    TxtBackupStatus.Text = LocalizationService.T("BackupImportFailed");
+                }
+            }
+            catch (Exception ex)
+            {
+                TxtBackupStatus.Text = $"{LocalizationService.T("FileError")}: {ex.Message}";
+            }
+        }
+    }
+
+    private void BtnBackupSyncEco_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            EcosystemProfileService.WriteProfile(App.Settings.Current);
+            TxtBackupStatus.Text = LocalizationService.T("EcoProfileSyncedOk");
+        }
+        catch (Exception ex)
+        {
+            TxtBackupStatus.Text = $"{LocalizationService.T("FileError")}: {ex.Message}";
+        }
     }
 
     private void RefreshAuditGrid()
@@ -1726,7 +2070,8 @@ public partial class MainWindow : Window
                 _pendingUpdate.InstallerDownloadUrl,
                 _pendingUpdate.AssetName ?? "STORM_CONNECT_Setup.exe",
                 new Progress<double>(p => PbUpdateDownload.Value = p),
-                _updateDlCts.Token);
+                _updateDlCts.Token,
+                _pendingUpdate.ExpectedSha256);
             UpdateService.LaunchInstallerAndExit(path, _tray);
         }
         catch (Exception ex)

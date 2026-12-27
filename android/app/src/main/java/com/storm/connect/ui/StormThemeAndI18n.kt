@@ -4,51 +4,137 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import java.util.Locale
+import kotlin.math.pow
 
 data class StormTheme(
     val name: String,
+    val cssKey: String,
     val isLight: Boolean,
     val bgPrimary: Int,
     val bgSecondary: Int,
     val cardBg: Int,
+    val surface2: Int,
+    val hoverBg: Int,
     val cardBorder: Int,
+    val facetTop: Int,
     val textPrimary: Int,
+    val labelText: Int,
     val textSecondary: Int
 )
 
-data class StormAccent(val name: String, val primary: Int, val secondary: Int)
+data class StormAccent(
+    val name: String,
+    val primary: Int,
+    val btnTop: Int,
+    val btnBot: Int
+) {
+    val secondary: Int get() = btnBot
+}
+
 data class StormFontSpec(val name: String, val assetFile: String?, val boldAssetFile: String?, val mono: Boolean = false)
 
 object StormUiCatalog {
+    private fun hex(raw: String): Int {
+        val clean = raw.removePrefix("#")
+        val v = clean.toLong(16)
+        return (if (clean.length == 6) (0xFF000000L or v) else v).toInt()
+    }
+
+    // Exact STORM HYPER VELVET 2.0.0 9 themes (F:\STORM TEAM\standards\design_system_manifest.json)
     val themes = listOf(
-        StormTheme("MIDNIGHT", false, Color.parseColor("#0D0B18"), Color.parseColor("#141026"), Color.parseColor("#1B1536"), Color.parseColor("#352B63"), Color.parseColor("#FFFFFF"), Color.parseColor("#B8B2D8")),
-        StormTheme("NIGHT", false, Color.parseColor("#000000"), Color.parseColor("#09090D"), Color.parseColor("#121218"), Color.parseColor("#272736"), Color.parseColor("#FFFFFF"), Color.parseColor("#9CA3AF")),
-        StormTheme("DARK", false, Color.parseColor("#111827"), Color.parseColor("#182235"), Color.parseColor("#1F2937"), Color.parseColor("#374151"), Color.parseColor("#F8FAFC"), Color.parseColor("#94A3B8")),
-        StormTheme("DAY", true, Color.parseColor("#F1F5F9"), Color.parseColor("#FFFFFF"), Color.parseColor("#FFFFFF"), Color.parseColor("#CBD5E1"), Color.parseColor("#0F172A"), Color.parseColor("#475569")),
-        StormTheme("FANTASY", false, Color.parseColor("#140F0B"), Color.parseColor("#211912"), Color.parseColor("#2C2017"), Color.parseColor("#6B4E2E"), Color.parseColor("#FEF3C7"), Color.parseColor("#D6B78A")),
-        StormTheme("CYBERPUNK", false, Color.parseColor("#090A14"), Color.parseColor("#121426"), Color.parseColor("#191C3A"), Color.parseColor("#3D2C6D"), Color.parseColor("#F8FAFC"), Color.parseColor("#67E8F9")),
-        StormTheme("WARHAMMER 40K", false, Color.parseColor("#111010"), Color.parseColor("#1C1A19"), Color.parseColor("#24201E"), Color.parseColor("#6B5636"), Color.parseColor("#F5F0E6"), Color.parseColor("#BFA77A")),
-        StormTheme("ELEMENTAL", false, Color.parseColor("#08161A"), Color.parseColor("#0E2329"), Color.parseColor("#132E36"), Color.parseColor("#235361"), Color.parseColor("#ECFEFF"), Color.parseColor("#7DD3FC")),
-        StormTheme("STORM", false, Color.parseColor("#0A071A"), Color.parseColor("#120E2E"), Color.parseColor("#1A1440"), Color.parseColor("#4A388C"), Color.parseColor("#FFFFFF"), Color.parseColor("#C4B5FD"))
+        StormTheme("MIDNIGHT", "midnight", false,
+            hex("#0D0B18"), hex("#141026"), hex("#191330"),
+            hex("#261E46"), hex("#2E2652"), hex("#342A5E"), hex("#4DDACEFF"),
+            hex("#F8FAFC"), hex("#E9E4FA"), hex("#B5A9D8")),
+        StormTheme("NIGHT", "night", false,
+            hex("#040508"), hex("#0A0D14"), hex("#101520"),
+            hex("#1A2132"), hex("#1E283E"), hex("#26314A"), hex("#47B0C6F0"),
+            hex("#EEF2FA"), hex("#DCE4F6"), hex("#9AA7C2")),
+        StormTheme("DARK", "dark", false,
+            hex("#111318"), hex("#191C22"), hex("#1D2028"),
+            hex("#262A34"), hex("#2B303C"), hex("#353B49"), hex("#42DAE0EC"),
+            hex("#F4F4F6"), hex("#E2E5EC"), hex("#A1A7B3")),
+        StormTheme("DAY", "day", true,
+            hex("#F4F6FB"), hex("#E9EEF7"), hex("#FFFFFF"),
+            hex("#F4F7FD"), hex("#E3E9F5"), hex("#CBD5E1"), hex("#94A3B8"),
+            hex("#0F172A"), hex("#1E293B"), hex("#334155")),
+        StormTheme("FANTASY", "fantasy", false,
+            hex("#0E1324"), hex("#1A1530"), hex("#1C1836"),
+            hex("#2D244E"), hex("#35295C"), hex("#493A73"), hex("#57EBC65C"),
+            hex("#FEF9C3"), hex("#F6EBB0"), hex("#CBB8DE")),
+        StormTheme("CYBERPUNK", "cyberpunk", false,
+            hex("#0B0A10"), hex("#151026"), hex("#180F2C"),
+            hex("#24143E"), hex("#2A1847"), hex("#3D2266"), hex("#5C00F0FF"),
+            hex("#F8FAFC"), hex("#E0F2FE"), hex("#7DD3FC")),
+        StormTheme("WARHAMMER 40K", "warhammer", false,
+            hex("#0C0A08"), hex("#191410"), hex("#211A16"),
+            hex("#302720"), hex("#382C24"), hex("#544332"), hex("#57DAA53A"),
+            hex("#FEF3C7"), hex("#F5E2AC"), hex("#BDA98C")),
+        StormTheme("ELEMENTAL", "elemental", false,
+            hex("#091318"), hex("#102028"), hex("#11242D"),
+            hex("#19313C"), hex("#1B3846"), hex("#264F60"), hex("#5738BDF8"),
+            hex("#EFFAFD"), hex("#D4F3FA"), hex("#8FC1CF")),
+        StormTheme("STORM", "storm", false,
+            hex("#070B1A"), hex("#101936"), hex("#111E40"),
+            hex("#1A2A52"), hex("#1D3162"), hex("#2C488C"), hex("#575EEAFF"),
+            hex("#F1F5FF"), hex("#DCE8FF"), hex("#9EB4E4"))
     )
 
+    // Exact 13 canonical accents with WCAG AA (>=4.5:1) harmonized jewel button gradients (#FFFFFF text)
     val accents = listOf(
-        StormAccent("Violet", Color.parseColor("#8B5CF6"), Color.parseColor("#06B6D4")),
-        StormAccent("Cyan", Color.parseColor("#06B6D4"), Color.parseColor("#3B82F6")),
-        StormAccent("Electric Blue", Color.parseColor("#3B82F6"), Color.parseColor("#6366F1")),
-        StormAccent("Royal Indigo", Color.parseColor("#6366F1"), Color.parseColor("#8B5CF6")),
-        StormAccent("Teal Mint", Color.parseColor("#14B8A6"), Color.parseColor("#10B981")),
-        StormAccent("Emerald Green", Color.parseColor("#10B981"), Color.parseColor("#06B6D4")),
-        StormAccent("Neon Lime", Color.parseColor("#84CC16"), Color.parseColor("#10B981")),
-        StormAccent("Amber Gold", Color.parseColor("#F59E0B"), Color.parseColor("#F97316")),
-        StormAccent("Solar Orange", Color.parseColor("#F97316"), Color.parseColor("#EF4444")),
-        StormAccent("Crimson Red", Color.parseColor("#EF4444"), Color.parseColor("#F43F5E")),
-        StormAccent("Rose Pink", Color.parseColor("#F43F5E"), Color.parseColor("#EC4899")),
-        StormAccent("Magenta Fuchsia", Color.parseColor("#EC4899"), Color.parseColor("#8B5CF6")),
-        StormAccent("Platinum Silver", Color.parseColor("#94A3B8"), Color.parseColor("#64748B"))
+        StormAccent("Violet",   hex("#8B5CF6"), hex("#7C3AED"), hex("#6D28D9")),
+        StormAccent("Cyan",     hex("#06B6D4"), hex("#0E7490"), hex("#155E75")),
+        StormAccent("Blue",     hex("#3B82F6"), hex("#2563EB"), hex("#1D4ED8")),
+        StormAccent("Indigo",   hex("#6366F1"), hex("#4F46E5"), hex("#4338CA")),
+        StormAccent("Teal",     hex("#14B8A6"), hex("#0F766E"), hex("#115E59")),
+        StormAccent("Emerald",  hex("#10B981"), hex("#047857"), hex("#065F46")),
+        StormAccent("Lime",     hex("#84CC16"), hex("#4D7C0F"), hex("#3F6212")),
+        StormAccent("Amber",    hex("#F59E0B"), hex("#B45309"), hex("#92400E")),
+        StormAccent("Orange",   hex("#F97316"), hex("#C2410C"), hex("#9A3412")),
+        StormAccent("Crimson",  hex("#EF4444"), hex("#DC2626"), hex("#B91C1C")),
+        StormAccent("Rose",     hex("#F43F5E"), hex("#E11D48"), hex("#BE123C")),
+        StormAccent("Pink",     hex("#EC4899"), hex("#DB2777"), hex("#BE185D")),
+        StormAccent("Platinum", hex("#E2E8F0"), hex("#475569"), hex("#334155"))
     )
 
-    // Canonical 11 STORM fonts with Century Gothic first (default)
+    // Semantic Harmonized Jewel Button Gradients (#FFFFFF text, WCAG AA >= 4.5:1)
+    val btnEmerald = hex("#047857") to hex("#065F46")
+    val btnAmber = hex("#B45309") to hex("#92400E")
+    val btnDanger = hex("#DC2626") to hex("#B91C1C")
+
+    // Exact 11 Law-61 semantic multi-color icon tokens (Dark vs DAY >= 4.5:1)
+    val iconPaletteDark: Map<String, Int> = mapOf(
+        "violet" to hex("#C084FC"),
+        "indigo" to hex("#818CF8"),
+        "sky" to hex("#38BDF8"),
+        "cyan" to hex("#22D3EE"),
+        "teal" to hex("#2DD4BF"),
+        "emerald" to hex("#34D399"),
+        "lime" to hex("#A3E635"),
+        "amber" to hex("#FBBF24"),
+        "orange" to hex("#FB923C"),
+        "rose" to hex("#FB7185"),
+        "pink" to hex("#F472B6")
+    )
+
+    val iconPaletteDay: Map<String, Int> = mapOf(
+        "violet" to hex("#6D28D9"),
+        "indigo" to hex("#4338CA"),
+        "sky" to hex("#0369A1"),
+        "cyan" to hex("#0E7490"),
+        "teal" to hex("#0F766E"),
+        "emerald" to hex("#047857"),
+        "lime" to hex("#3F6212"),
+        "amber" to hex("#B45309"),
+        "orange" to hex("#C2410C"),
+        "rose" to hex("#BE123C"),
+        "pink" to hex("#BE185D")
+    )
+
+    fun iconColor(theme: StormTheme, token: String): Int =
+        (if (theme.isLight) iconPaletteDay else iconPaletteDark)[token] ?: hex("#8B5CF6")
+
+    // Canonical 11 STORM fonts with Century Gothic first, Orbitron & Fira Code per manifest v2.0.0
     val fonts = listOf(
         StormFontSpec("Century Gothic", null, null, mono = false),
         StormFontSpec("Inter Variable", "fonts/Inter_Regular.ttf", "fonts/Inter_Bold.ttf"),
@@ -58,24 +144,43 @@ object StormUiCatalog {
         StormFontSpec("Outfit", "fonts/Manrope_Regular.ttf", "fonts/Manrope_Bold.ttf"),
         StormFontSpec("Montserrat", "fonts/Montserrat_Regular.ttf", "fonts/Montserrat_Bold.ttf"),
         StormFontSpec("Rubik", "fonts/Rubik_Regular.ttf", "fonts/Rubik_Bold.ttf"),
-        StormFontSpec("Rajdhani", "fonts/Geist_Bold.ttf", "fonts/Geist_Bold.ttf"),
+        StormFontSpec("Orbitron", "fonts/Geist_Bold.ttf", "fonts/Geist_Bold.ttf"),
         StormFontSpec("JetBrains Mono", "fonts/JetBrainsMono_Regular.ttf", "fonts/JetBrainsMono_Bold.ttf", mono = true),
-        StormFontSpec("Cascadia Code", "fonts/JetBrainsMono_Regular.ttf", "fonts/JetBrainsMono_Bold.ttf", mono = true)
+        StormFontSpec("Fira Code", "fonts/JetBrainsMono_Regular.ttf", "fonts/JetBrainsMono_Bold.ttf", mono = true)
     )
 
     private val typefaceCache = mutableMapOf<String, Typeface>()
 
-    fun resolveTypeface(context: Context, index: Int): Typeface {
+    fun resolveTypeface(context: Context, index: Int, bold: Boolean = false): Typeface {
         val spec = fonts[index.coerceIn(0, fonts.lastIndex)]
-        typefaceCache[spec.name]?.let { return it }
-        val tf = if (spec.assetFile != null) {
-            runCatching { Typeface.createFromAsset(context.assets, spec.assetFile) }
-                .getOrElse { if (spec.mono) Typeface.MONOSPACE else Typeface.SANS_SERIF }
+        val key = "${spec.name}_${if (bold) "B" else "R"}"
+        typefaceCache[key]?.let { return it }
+        val file = if (bold) (spec.boldAssetFile ?: spec.assetFile) else spec.assetFile
+        val baseFallback = if (spec.mono) Typeface.MONOSPACE else Typeface.SANS_SERIF
+        val tf = if (file != null) {
+            runCatching { Typeface.createFromAsset(context.assets, file) }
+                .getOrElse { Typeface.create(baseFallback, if (bold) Typeface.BOLD else Typeface.NORMAL) }
         } else {
-            if (spec.mono) Typeface.MONOSPACE else Typeface.SANS_SERIF
+            Typeface.create(baseFallback, if (bold) Typeface.BOLD else Typeface.NORMAL)
         }
-        typefaceCache[spec.name] = tf
+        typefaceCache[key] = tf
         return tf
+    }
+
+    fun contrastRatio(c1: Int, c2: Int): Double {
+        fun lum(c: Int): Double {
+            fun ch(v: Int): Double {
+                val s = v / 255.0
+                return if (s <= 0.03928) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+            }
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+        }
+        val l1 = lum(c1)
+        val l2 = lum(c2)
+        return (maxOf(l1, l2) + 0.05) / (minOf(l1, l2) + 0.05)
     }
 
     // Canonical 16 alphabetical endonyms (zero prefixes)
@@ -193,8 +298,26 @@ object StormUiCatalog {
             "kpi_engine" to "Engine",
             "kpi_access" to "Access",
             "ack_title" to "Acknowledgments & Ecosystem",
-            "ack_body" to "Built with Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay and the STORM AURORA FLUID design system.",
-            "guide_body" to "1. Enter a 9-digit STORM ID, IP:Port or SC1-... code.\n2. Compare the SAS code on both screens for E2EE verification.\n3. Pinch to zoom in Viewer and tap files to download into STORM CONNECT/downloads."
+            "ack_body" to "Built with Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay and the STORM HYPER VELVET design system.",
+            "guide_body" to "1. Enter a 9-digit STORM ID, IP:Port or SC1-... code.\n2. Compare the SAS code on both screens for E2EE verification.\n3. Pinch to zoom in Viewer and tap files to download into STORM CONNECT/downloads.",
+            "sub_system" to "System",
+            "sub_backup" to "Backup",
+            "lbl_scale" to "Interface Scale",
+            "scale_auto" to "Auto (100%)",
+            "preview_title" to "LIVE APPEARANCE PREVIEW",
+            "backup_export" to "Export Backup JSON",
+            "backup_import" to "Import Backup JSON",
+            "backup_saved" to "Backup saved",
+            "backup_loaded" to "Backup restored",
+            "guide_search" to "Search guide...",
+            "keyboard_btn" to "Keyboard",
+            "kpi_val_public" to "Public Root",
+            "kpi_val_app" to "App Storage",
+            "kpi_val_client" to "Client",
+            "storage_perm_title" to "Storage Folder Access",
+            "storage_perm_msg" to "Grant access to save downloads in /STORM CONNECT, or continue with app storage.",
+            "storage_perm_grant" to "Grant Access",
+            "storage_perm_skip" to "Use App Storage"
         ),
         "ru" to mapOf(
             "subtitle" to "Удалённый рабочий стол и передача файлов",
@@ -258,8 +381,26 @@ object StormUiCatalog {
             "kpi_engine" to "Движок",
             "kpi_access" to "Доступ",
             "ack_title" to "Благодарности и экосистема",
-            "ack_body" to "Создано на Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay и дизайн-системе STORM AURORA FLUID.",
-            "guide_body" to "1. Введите 9-значный STORM ID, IP:Порт или код SC1-...\n2. Сверьте код SAS на обоих экранах для проверки шифрования.\n3. Используйте щипок для масштаба и нажимайте на файлы для загрузки в STORM CONNECT/downloads."
+            "ack_body" to "Создано на Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay и дизайн-системе STORM HYPER VELVET.",
+            "guide_body" to "1. Введите 9-значный STORM ID, IP:Порт или код SC1-...\n2. Сверьте код SAS на обоих экранах для проверки шифрования.\n3. Используйте щипок для масштаба и нажимайте на файлы для загрузки в STORM CONNECT/downloads.",
+            "sub_system" to "Система",
+            "sub_backup" to "Резервная копия",
+            "lbl_scale" to "Масштаб интерфейса",
+            "scale_auto" to "Авто (100%)",
+            "preview_title" to "ЖИВОЙ ПРЕДПРОСМОТР ОФОРМЛЕНИЯ",
+            "backup_export" to "Экспорт в JSON",
+            "backup_import" to "Импорт из JSON",
+            "backup_saved" to "Резервная копия сохранена",
+            "backup_loaded" to "Настройки восстановлены",
+            "guide_search" to "Поиск по инструкции...",
+            "keyboard_btn" to "Клавиатура",
+            "kpi_val_public" to "Общая папка",
+            "kpi_val_app" to "Папка приложения",
+            "kpi_val_client" to "Клиент",
+            "storage_perm_title" to "Доступ к папке хранения",
+            "storage_perm_msg" to "Разрешите доступ для сохранения файлов в /STORM CONNECT или используйте папку приложения.",
+            "storage_perm_grant" to "Разрешить",
+            "storage_perm_skip" to "Папка приложения"
         ),
         "de" to mapOf(
             "subtitle" to "Fernzugriff, Multi-Monitor & Dateiübertragung",
@@ -297,7 +438,7 @@ object StormUiCatalog {
             "lbl_theme" to "Design",
             "lbl_accent" to "Akzent",
             "lbl_font" to "Schriftart",
-            "lbl_auto_os" to "System (Auto)",
+            "lbl_auto_os" to "Automatisch (System)",
             "relay_url" to "Relay-URL (WSS)",
             "storage_ok" to "Speicher",
             "sub_appearance" to "Darstellung",
@@ -323,8 +464,26 @@ object StormUiCatalog {
             "kpi_engine" to "Engine",
             "kpi_access" to "Zugriff",
             "ack_title" to "Danksagungen & Ökosystem",
-            "ack_body" to "Erstellt mit Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay und STORM AURORA FLUID.",
-            "guide_body" to "1. 9-stellige STORM ID, IP:Port oder SC1-Code eingeben.\n2. SAS-Code auf beiden Bildschirmen vergleichen.\n3. Pinch-Zoom in der Ansicht nutzen."
+            "ack_body" to "Erstellt mit Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay und STORM HYPER VELVET.",
+            "guide_body" to "1. 9-stellige STORM ID, IP:Port oder SC1-Code eingeben.\n2. SAS-Code auf beiden Bildschirmen vergleichen.\n3. Pinch-Zoom in der Ansicht nutzen.",
+            "sub_system" to "System",
+            "sub_backup" to "Datensicherung",
+            "lbl_scale" to "Skalierung",
+            "scale_auto" to "Automatisch (100%)",
+            "preview_title" to "LIVE-VORSCHAU DES DESIGNS",
+            "backup_export" to "Sicherung exportieren",
+            "backup_import" to "Sicherung importieren",
+            "backup_saved" to "Sicherung gespeichert",
+            "backup_loaded" to "Sicherung wiederhergestellt",
+            "guide_search" to "Anleitung durchsuchen...",
+            "keyboard_btn" to "Tastatur",
+            "kpi_val_public" to "Öffentlicher Ordner",
+            "kpi_val_app" to "App-Speicher",
+            "kpi_val_client" to "Client",
+            "storage_perm_title" to "Speicherzugriff",
+            "storage_perm_msg" to "Zugriff für /STORM CONNECT gewähren oder App-Speicher nutzen.",
+            "storage_perm_grant" to "Gewähren",
+            "storage_perm_skip" to "App-Speicher"
         ),
         "es" to mapOf(
             "subtitle" to "Escritorio remoto, multimonitor y archivos",
@@ -388,8 +547,26 @@ object StormUiCatalog {
             "kpi_engine" to "Motor",
             "kpi_access" to "Acceso",
             "ack_title" to "Agradecimientos y ecosistema",
-            "ack_body" to "Desarrollado con Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay y STORM AURORA FLUID.",
-            "guide_body" to "1. Introduce el STORM ID, IP:Puerto o código SC1.\n2. Compara el código SAS en ambas pantallas.\n3. Pellizca para hacer zoom."
+            "ack_body" to "Desarrollado con Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay y STORM HYPER VELVET.",
+            "guide_body" to "1. Introduce el STORM ID, IP:Puerto o código SC1.\n2. Compara el código SAS en ambas pantallas.\n3. Pellizca para hacer zoom.",
+            "sub_system" to "Sistema",
+            "sub_backup" to "Respaldo",
+            "lbl_scale" to "Escala de interfaz",
+            "scale_auto" to "Automático (100%)",
+            "preview_title" to "VISTA PREVIA EN VIVO",
+            "backup_export" to "Exportar respaldo JSON",
+            "backup_import" to "Importar respaldo JSON",
+            "backup_saved" to "Respaldo guardado",
+            "backup_loaded" to "Respaldo restaurado",
+            "guide_search" to "Buscar en la guía...",
+            "keyboard_btn" to "Teclado",
+            "kpi_val_public" to "Carpeta pública",
+            "kpi_val_app" to "Almacenamiento app",
+            "kpi_val_client" to "Cliente",
+            "storage_perm_title" to "Acceso al almacenamiento",
+            "storage_perm_msg" to "Permita acceso a /STORM CONNECT o continúe con almacenamiento de la app.",
+            "storage_perm_grant" to "Permitir",
+            "storage_perm_skip" to "Usar app"
         ),
         "fr" to mapOf(
             "subtitle" to "Bureau à distance, multi-écran et fichiers",
@@ -407,8 +584,8 @@ object StormUiCatalog {
             "monitors" to "Écrans",
             "actions" to "Actions",
             "clipboard" to "Presse-papiers",
-            "audio_on" to "Audio ON",
-            "audio_off" to "Audio OFF",
+            "audio_on" to "Audio: Activé",
+            "audio_off" to "Audio: Désactivé",
             "action_taskmgr" to "Gestionnaire de tâches",
             "action_lock" to "Verrouiller PC",
             "action_winr" to "Win+R",
@@ -425,7 +602,7 @@ object StormUiCatalog {
             "files_folder_hint" to "Nom du dossier",
             "lbl_language" to "Langue",
             "lbl_theme" to "Thème",
-            "lbl_accent" to "Accent",
+            "lbl_accent" to "Couleur d'accent",
             "lbl_font" to "Police",
             "lbl_auto_os" to "Système (Auto)",
             "relay_url" to "URL du relais (WSS)",
@@ -453,8 +630,26 @@ object StormUiCatalog {
             "kpi_engine" to "Moteur",
             "kpi_access" to "Accès",
             "ack_title" to "Remerciements et écosystème",
-            "ack_body" to "Conçu avec Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay et STORM AURORA FLUID.",
-            "guide_body" to "1. Entrez un STORM ID, IP:Port ou code SC1.\n2. Comparez le code SAS sur les deux écrans.\n3. Pincez pour zoomer."
+            "ack_body" to "Conçu avec Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay et STORM HYPER VELVET.",
+            "guide_body" to "1. Entrez un STORM ID, IP:Port ou code SC1.\n2. Comparez le code SAS sur les deux écrans.\n3. Pincez pour zoomer.",
+            "sub_system" to "Système",
+            "sub_backup" to "Sauvegarde",
+            "lbl_scale" to "Échelle d'interface",
+            "scale_auto" to "Automatique (100%)",
+            "preview_title" to "APERÇU EN DIRECT",
+            "backup_export" to "Exporter JSON",
+            "backup_import" to "Importer JSON",
+            "backup_saved" to "Sauvegarde enregistrée",
+            "backup_loaded" to "Sauvegarde restaurée",
+            "guide_search" to "Rechercher dans le guide...",
+            "keyboard_btn" to "Clavier",
+            "kpi_val_public" to "Dossier public",
+            "kpi_val_app" to "Stockage app",
+            "kpi_val_client" to "Client",
+            "storage_perm_title" to "Accès au stockage",
+            "storage_perm_msg" to "Autorisez l'accès à /STORM CONNECT ou utilisez le stockage de l'application.",
+            "storage_perm_grant" to "Autoriser",
+            "storage_perm_skip" to "Stockage app"
         ),
         "it" to mapOf(
             "subtitle" to "Desktop remoto, multimonitor e file",
@@ -472,8 +667,8 @@ object StormUiCatalog {
             "monitors" to "Monitor",
             "actions" to "Azioni",
             "clipboard" to "Appunti",
-            "audio_on" to "Audio ON",
-            "audio_off" to "Audio OFF",
+            "audio_on" to "Audio: Attivo",
+            "audio_off" to "Audio: Disattivo",
             "action_taskmgr" to "Gestione attività",
             "action_lock" to "Blocca PC",
             "action_winr" to "Win+R",
@@ -518,8 +713,26 @@ object StormUiCatalog {
             "kpi_engine" to "Motore",
             "kpi_access" to "Accesso",
             "ack_title" to "Ringraziamenti ed ecosistema",
-            "ack_body" to "Creato con Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay e STORM AURORA FLUID.",
-            "guide_body" to "1. Inserisci STORM ID, IP:Porta o codice SC1.\n2. Confronta il codice SAS.\n3. Pizzica per ingrandire."
+            "ack_body" to "Creato con Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay e STORM HYPER VELVET.",
+            "guide_body" to "1. Inserisci STORM ID, IP:Porta o codice SC1.\n2. Confronta il codice SAS.\n3. Pizzica per ingrandire.",
+            "sub_system" to "Sistema",
+            "sub_backup" to "Backup",
+            "lbl_scale" to "Scala interfaccia",
+            "scale_auto" to "Automatico (100%)",
+            "preview_title" to "ANTEPRIMA DAL VIVO",
+            "backup_export" to "Esporta JSON",
+            "backup_import" to "Importa JSON",
+            "backup_saved" to "Backup salvato",
+            "backup_loaded" to "Backup ripristinato",
+            "guide_search" to "Cerca nella guida...",
+            "keyboard_btn" to "Tastiera",
+            "kpi_val_public" to "Cartella pubblica",
+            "kpi_val_app" to "Archivio app",
+            "kpi_val_client" to "Client",
+            "storage_perm_title" to "Accesso archiviazione",
+            "storage_perm_msg" to "Concedi accesso a /STORM CONNECT oppure usa l'archivio dell'app.",
+            "storage_perm_grant" to "Concedi",
+            "storage_perm_skip" to "Archivio app"
         ),
         "pt-BR" to mapOf(
             "subtitle" to "Área de trabalho remota e transferência de arquivos",
@@ -536,7 +749,7 @@ object StormUiCatalog {
             "viewer_idle" to "Aguardando",
             "monitors" to "Monitores",
             "actions" to "Ações",
-            "clipboard" to "Área de transf.",
+            "clipboard" to "Área de transferência",
             "audio_on" to "Áudio LIG",
             "audio_off" to "Áudio DES",
             "action_taskmgr" to "Gerenciador de tarefas",
@@ -583,8 +796,26 @@ object StormUiCatalog {
             "kpi_engine" to "Motor",
             "kpi_access" to "Acesso",
             "ack_title" to "Agradecimentos e ecossistema",
-            "ack_body" to "Criado com Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay e STORM AURORA FLUID.",
-            "guide_body" to "1. Digite STORM ID, IP:Porta ou código SC1.\n2. Compare o código SAS.\n3. Use pinça para zoom."
+            "ack_body" to "Criado com Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay e STORM HYPER VELVET.",
+            "guide_body" to "1. Digite STORM ID, IP:Porta ou código SC1.\n2. Compare o código SAS.\n3. Use pinça para zoom.",
+            "sub_system" to "Sistema",
+            "sub_backup" to "Backup",
+            "lbl_scale" to "Escala da interface",
+            "scale_auto" to "Automático (100%)",
+            "preview_title" to "PRÉ-VISUALIZAÇÃO AO VIVO",
+            "backup_export" to "Exportar JSON",
+            "backup_import" to "Importar JSON",
+            "backup_saved" to "Backup salvo",
+            "backup_loaded" to "Backup restaurado",
+            "guide_search" to "Pesquisar no guia...",
+            "keyboard_btn" to "Teclado",
+            "kpi_val_public" to "Pasta pública",
+            "kpi_val_app" to "Armazenamento app",
+            "kpi_val_client" to "Cliente",
+            "storage_perm_title" to "Acesso ao armazenamento",
+            "storage_perm_msg" to "Conceda acesso a /STORM CONNECT ou continue com o armazenamento do app.",
+            "storage_perm_grant" to "Conceder",
+            "storage_perm_skip" to "Usar app"
         ),
         "vi" to mapOf(
             "subtitle" to "Máy tính từ xa đa màn hình & truyền tệp",
@@ -604,7 +835,7 @@ object StormUiCatalog {
             "clipboard" to "Clipboard",
             "audio_on" to "Âm thanh BẬT",
             "audio_off" to "Âm thanh TẮT",
-            "action_taskmgr" to "Task Manager",
+            "action_taskmgr" to "Trình quản lý tác vụ",
             "action_lock" to "Khóa PC",
             "action_winr" to "Win+R",
             "action_alttab" to "Alt+Tab",
@@ -645,11 +876,29 @@ object StormUiCatalog {
             "kpi_platform" to "Nền tảng",
             "kpi_protocol" to "Giao thức",
             "kpi_mode" to "Chế độ",
-            "kpi_engine" to "Engine",
+            "kpi_engine" to "Động cơ",
             "kpi_access" to "Quyền",
             "ack_title" to "Lời cảm ơn & Hệ sinh thái",
-            "ack_body" to "Xây dựng với Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay và STORM AURORA FLUID.",
-            "guide_body" to "1. Nhập STORM ID, IP:Port hoặc mã SC1.\n2. Đối chiếu mã SAS trên hai màn hình.\n3. Chụm tay để phóng to."
+            "ack_body" to "Xây dựng với Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay và STORM HYPER VELVET.",
+            "guide_body" to "1. Nhập STORM ID, IP:Port hoặc mã SC1.\n2. Đối chiếu mã SAS trên hai màn hình.\n3. Chụm tay để phóng to.",
+            "sub_system" to "Hệ thống",
+            "sub_backup" to "Sao lưu",
+            "lbl_scale" to "Tỷ lệ giao diện",
+            "scale_auto" to "Tự động (100%)",
+            "preview_title" to "XEM TRƯỚC GIAO DIỆN",
+            "backup_export" to "Xuất JSON",
+            "backup_import" to "Nhập JSON",
+            "backup_saved" to "Đã lưu bản sao lưu",
+            "backup_loaded" to "Đã khôi phục cấu hình",
+            "guide_search" to "Tìm kiếm hướng dẫn...",
+            "keyboard_btn" to "Bàn phím",
+            "kpi_val_public" to "Thư mục chung",
+            "kpi_val_app" to "Bộ nhớ ứng dụng",
+            "kpi_val_client" to "Máy khách",
+            "storage_perm_title" to "Quyền truy cập bộ nhớ",
+            "storage_perm_msg" to "Cấp quyền lưu tệp trong /STORM CONNECT hoặc dùng bộ nhớ ứng dụng.",
+            "storage_perm_grant" to "Cấp quyền",
+            "storage_perm_skip" to "Bộ nhớ ứng dụng"
         ),
         "be" to mapOf(
             "subtitle" to "Аддалены працоўны стол і перадача файлаў",
@@ -713,8 +962,26 @@ object StormUiCatalog {
             "kpi_engine" to "Рухавік",
             "kpi_access" to "Доступ",
             "ack_title" to "Падзякі і экасістэма",
-            "ack_body" to "Створана на Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay і STORM AURORA FLUID.",
-            "guide_body" to "1. Увядзіце STORM ID, IP:Порт або код SC1.\n2. Зверце код SAS на абодвух экранах.\n3. Выкарыстоўвайце жэст для маштабавання."
+            "ack_body" to "Створана на Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay і STORM HYPER VELVET.",
+            "guide_body" to "1. Увядзіце STORM ID, IP:Порт або код SC1.\n2. Зверце код SAS на абодвух экранах.\n3. Выкарыстоўвайце жэст для маштабавання.",
+            "sub_system" to "Сістэма",
+            "sub_backup" to "Рэзервовая копія",
+            "lbl_scale" to "Маштаб інтэрфейсу",
+            "scale_auto" to "Аўтаматычна (100%)",
+            "preview_title" to "ЖЫВЫ ПЕРАДПРАГЛЯД",
+            "backup_export" to "Экспарт у JSON",
+            "backup_import" to "Імпарт з JSON",
+            "backup_saved" to "Копія захавана",
+            "backup_loaded" to "Налады адноўлены",
+            "guide_search" to "Пошук па інструкцыі...",
+            "keyboard_btn" to "Клавіятура",
+            "kpi_val_public" to "Агульная папка",
+            "kpi_val_app" to "Папка праграмы",
+            "kpi_val_client" to "Кліент",
+            "storage_perm_title" to "Доступ да сховішча",
+            "storage_perm_msg" to "Дайце доступ да /STORM CONNECT або выкарыстоўвайце папку праграмы.",
+            "storage_perm_grant" to "Дазволіць",
+            "storage_perm_skip" to "Папка праграмы"
         ),
         "uk" to mapOf(
             "subtitle" to "Віддалений робочий стіл і передача файлів",
@@ -778,8 +1045,26 @@ object StormUiCatalog {
             "kpi_engine" to "Рушій",
             "kpi_access" to "Доступ",
             "ack_title" to "Подяки та екосистема",
-            "ack_body" to "Створено на Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay та STORM AURORA FLUID.",
-            "guide_body" to "1. Введіть STORM ID, IP:Порт або код SC1.\n2. Звірте код SAS на обох екранах.\n3. Використовуйте жест для масштабування."
+            "ack_body" to "Створено на Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay та STORM HYPER VELVET.",
+            "guide_body" to "1. Введіть STORM ID, IP:Порт або код SC1.\n2. Звірте код SAS на обох екранах.\n3. Використовуйте жест для масштабування.",
+            "sub_system" to "Система",
+            "sub_backup" to "Резервна копія",
+            "lbl_scale" to "Масштаб інтерфейсу",
+            "scale_auto" to "Автоматично (100%)",
+            "preview_title" to "ЖИВИЙ ПОПЕРЕДНІЙ ПЕРЕГЛЯД",
+            "backup_export" to "Експорт у JSON",
+            "backup_import" to "Імпорт із JSON",
+            "backup_saved" to "Копію збережено",
+            "backup_loaded" to "Налаштування відновлено",
+            "guide_search" to "Пошук по інструкції...",
+            "keyboard_btn" to "Клавіатура",
+            "kpi_val_public" to "Спільна тека",
+            "kpi_val_app" to "Тека додатку",
+            "kpi_val_client" to "Клієнт",
+            "storage_perm_title" to "Доступ до сховища",
+            "storage_perm_msg" to "Надайте доступ до /STORM CONNECT або використовуйте теку додатку.",
+            "storage_perm_grant" to "Дозволити",
+            "storage_perm_skip" to "Тека додатку"
         ),
         "ur" to mapOf(
             "subtitle" to "ریموٹ ڈیسک ٹاپ اور فائل ٹرانسفر",
@@ -843,8 +1128,26 @@ object StormUiCatalog {
             "kpi_engine" to "انجن",
             "kpi_access" to "رسائی",
             "ack_title" to "شکریہ اور ایکو سسٹم",
-            "ack_body" to "Kotlin، OkHttp، ECDH P-256، AES-256-GCM، WSS Relay اور STORM AURORA FLUID پر مبنی۔",
-            "guide_body" to "1. STORM ID، IP:Port یا SC1 کوڈ درج کریں۔\n2. دونوں اسکرینوں پر SAS کوڈ ملائیں۔\n3. زوم کے لیے پنچ کریں۔"
+            "ack_body" to "Kotlin، OkHttp، ECDH P-256، AES-256-GCM، WSS Relay اور STORM HYPER VELVET پر مبنی۔",
+            "guide_body" to "1. STORM ID، IP:Port یا SC1 کوڈ درج کریں۔\n2. دونوں اسکرینوں پر SAS کوڈ ملائیں۔\n3. زوم کے لیے پنچ کریں۔",
+            "sub_system" to "سسٹم",
+            "sub_backup" to "بیک اپ",
+            "lbl_scale" to "انٹرفیس اسکیل",
+            "scale_auto" to "خودکار (100%)",
+            "preview_title" to "لائیو پیش نظارہ",
+            "backup_export" to "بیک اپ برآمد کریں",
+            "backup_import" to "بیک اپ درآمد کریں",
+            "backup_saved" to "بیک اپ محفوظ ہو گیا",
+            "backup_loaded" to "بیک اپ بحال ہو گیا",
+            "guide_search" to "ہدایات میں تلاش کریں...",
+            "keyboard_btn" to "کی بورڈ",
+            "kpi_val_public" to "عوامی فولڈر",
+            "kpi_val_app" to "ایپ اسٹوریج",
+            "kpi_val_client" to "کلائنٹ",
+            "storage_perm_title" to "اسٹوریج رسائی",
+            "storage_perm_msg" to "/STORM CONNECT تک رسائی دیں یا ایپ اسٹوریج استعمال کریں۔",
+            "storage_perm_grant" to "اجازت دیں",
+            "storage_perm_skip" to "ایپ اسٹوریج"
         ),
         "ar" to mapOf(
             "subtitle" to "سطح مكتب بعيد ونقل ملفات مشفر",
@@ -908,8 +1211,26 @@ object StormUiCatalog {
             "kpi_engine" to "المحرك",
             "kpi_access" to "الصلاحية",
             "ack_title" to "الشكر والمنظومة",
-            "ack_body" to "مبني باستخدام Kotlin وOkHttp وECDH P-256 وAES-256-GCM وWSS Relay وSTORM AURORA FLUID.",
-            "guide_body" to "1. أدخل STORM ID أو IP:Port أو رمز SC1.\n2. قارن رمز SAS على الشاشتين.\n3. استخدم إصبعين للتكبير."
+            "ack_body" to "مبني باستخدام Kotlin وOkHttp وECDH P-256 وAES-256-GCM وWSS Relay وSTORM HYPER VELVET.",
+            "guide_body" to "1. أدخل STORM ID أو IP:Port أو رمز SC1.\n2. قارن رمز SAS على الشاشتين.\n3. استخدم إصبعين للتكبير.",
+            "sub_system" to "النظام",
+            "sub_backup" to "النسخ الاحتياطي",
+            "lbl_scale" to "مقياس الواجهة",
+            "scale_auto" to "تلقائي (100%)",
+            "preview_title" to "معاينة مباشرة للمظهر",
+            "backup_export" to "تصدير JSON",
+            "backup_import" to "استيراد JSON",
+            "backup_saved" to "تم حفظ النسخة الاحتياطية",
+            "backup_loaded" to "تمت استعادة الإعدادات",
+            "guide_search" to "البحث في الدليل...",
+            "keyboard_btn" to "لوحة المفاتيح",
+            "kpi_val_public" to "مجلد عام",
+            "kpi_val_app" to "تخزين التطبيق",
+            "kpi_val_client" to "عميل",
+            "storage_perm_title" to "الوصول إلى التخزين",
+            "storage_perm_msg" to "امنح الوصول لحفظ الملفات في /STORM CONNECT أو استخدم تخزين التطبيق.",
+            "storage_perm_grant" to "منح الوصول",
+            "storage_perm_skip" to "تخزين التطبيق"
         ),
         "hi" to mapOf(
             "subtitle" to "रिमोट डेस्कटॉप और फ़ाइल ट्रांसफ़र",
@@ -973,8 +1294,26 @@ object StormUiCatalog {
             "kpi_engine" to "इंजन",
             "kpi_access" to "पहुंच",
             "ack_title" to "आभार और इकोसिस्टम",
-            "ack_body" to "Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay और STORM AURORA FLUID से निर्मित।",
-            "guide_body" to "1. STORM ID, IP:Port या SC1 कोड दर्ज करें।\n2. दोनों स्क्रीन पर SAS कोड मिलाएं।\n3. ज़ूम के लिए पिंच करें।"
+            "ack_body" to "Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay और STORM HYPER VELVET से निर्मित।",
+            "guide_body" to "1. STORM ID, IP:Port या SC1 कोड दर्ज करें।\n2. दोनों स्क्रीन पर SAS कोड मिलाएं।\n3. ज़ूम के लिए पिंच करें।",
+            "sub_system" to "सिस्टम",
+            "sub_backup" to "बैकअप",
+            "lbl_scale" to "इंटरफ़ेस स्केल",
+            "scale_auto" to "ऑटो (100%)",
+            "preview_title" to "लाइव पूर्वावलोकन",
+            "backup_export" to "JSON निर्यात करें",
+            "backup_import" to "JSON आयात करें",
+            "backup_saved" to "बैकअप सहेजा गया",
+            "backup_loaded" to "बैकअप पुनर्स्थापित हुआ",
+            "guide_search" to "मार्गदर्शिका खोजें...",
+            "keyboard_btn" to "कीबोर्ड",
+            "kpi_val_public" to "सार्वजनिक फ़ोल्डर",
+            "kpi_val_app" to "ऐप स्टोरेज",
+            "kpi_val_client" to "क्लाइंट",
+            "storage_perm_title" to "स्टोरेज पहुँच",
+            "storage_perm_msg" to "/STORM CONNECT में फ़ाइलें सहेजने की अनुमति दें या ऐप स्टोरेज उपयोग करें।",
+            "storage_perm_grant" to "अनुमति दें",
+            "storage_perm_skip" to "ऐप स्टोरेज"
         ),
         "bn" to mapOf(
             "subtitle" to "রিমোট ডেস্কটপ ও ফাইল ট্রান্সফার",
@@ -1038,8 +1377,26 @@ object StormUiCatalog {
             "kpi_engine" to "ইঞ্জিন",
             "kpi_access" to "অ্যাক্সেস",
             "ack_title" to "কৃতজ্ঞতা ও ইকোসিস্টেম",
-            "ack_body" to "Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay এবং STORM AURORA FLUID দিয়ে নির্মিত।",
-            "guide_body" to "1. STORM ID, IP:Port বা SC1 কোড লিখুন।\n2. উভয় স্ক্রিনে SAS কোড মেলান।\n3. জুম করতে পিঞ্চ করুন।"
+            "ack_body" to "Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay এবং STORM HYPER VELVET দিয়ে নির্মিত।",
+            "guide_body" to "1. STORM ID, IP:Port বা SC1 কোড লিখুন।\n2. উভয় স্ক্রিনে SAS কোড মেলান।\n3. জুম করতে পিঞ্চ করুন।",
+            "sub_system" to "সিস্টেম",
+            "sub_backup" to "ব্যাকআপ",
+            "lbl_scale" to "ইন্টারফেস স্কেল",
+            "scale_auto" to "স্বয়ংক্রিয় (100%)",
+            "preview_title" to "লাইভ প্রিভিউ",
+            "backup_export" to "JSON এক্সপোর্ট",
+            "backup_import" to "JSON ইমপোর্ট",
+            "backup_saved" to "ব্যাকআপ সংরক্ষিত",
+            "backup_loaded" to "ব্যাকআপ পুনরুদ্ধার হয়েছে",
+            "guide_search" to "নির্দেশিকা খুঁজুন...",
+            "keyboard_btn" to "কীবোর্ড",
+            "kpi_val_public" to "পাবলিক ফোল্ডার",
+            "kpi_val_app" to "অ্যাপ স্টোরেজ",
+            "kpi_val_client" to "ক্লায়েন্ট",
+            "storage_perm_title" to "স্টোরেজ অনুমতি",
+            "storage_perm_msg" to "/STORM CONNECT ফোল্ডারে অনুমতি দিন বা অ্যাপ স্টোরেজ ব্যবহার করুন।",
+            "storage_perm_grant" to "অনুমতি দিন",
+            "storage_perm_skip" to "অ্যাপ স্টোরেজ"
         ),
         "ja" to mapOf(
             "subtitle" to "リモートデスクトップ・マルチモニター・ファイル転送",
@@ -1103,8 +1460,26 @@ object StormUiCatalog {
             "kpi_engine" to "エンジン",
             "kpi_access" to "権限",
             "ack_title" to "謝辞とエコシステム",
-            "ack_body" to "Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay および STORM AURORA FLUID で構築。",
-            "guide_body" to "1. STORM ID、IP:Port、またはSC1コードを入力。\n2. 両画面でSASコードを確認。\n3. ピンチ操作で拡大表示。"
+            "ack_body" to "Kotlin, OkHttp, ECDH P-256, AES-256-GCM, WSS Relay および STORM HYPER VELVET で構築。",
+            "guide_body" to "1. STORM ID、IP:Port、またはSC1コードを入力。\n2. 両画面でSASコードを確認。\n3. ピンチ操作で拡大表示。",
+            "sub_system" to "システム",
+            "sub_backup" to "バックアップ",
+            "lbl_scale" to "表示倍率",
+            "scale_auto" to "自動 (100%)",
+            "preview_title" to "ライブ外観プレビュー",
+            "backup_export" to "JSONをエクスポート",
+            "backup_import" to "JSONをインポート",
+            "backup_saved" to "バックアップを保存しました",
+            "backup_loaded" to "バックアップを復元しました",
+            "guide_search" to "ガイド内を検索...",
+            "keyboard_btn" to "キーボード",
+            "kpi_val_public" to "共有フォルダ",
+            "kpi_val_app" to "アプリ領域",
+            "kpi_val_client" to "クライアント",
+            "storage_perm_title" to "ストレージアクセス",
+            "storage_perm_msg" to "/STORM CONNECT へのアクセスを許可するか、アプリ領域を使用してください。",
+            "storage_perm_grant" to "許可する",
+            "storage_perm_skip" to "アプリ領域"
         ),
         "zh" to mapOf(
             "subtitle" to "多屏远程桌面与加密文件传输",
@@ -1168,8 +1543,26 @@ object StormUiCatalog {
             "kpi_engine" to "引擎",
             "kpi_access" to "权限",
             "ack_title" to "致谢与生态系统",
-            "ack_body" to "基于 Kotlin、OkHttp、ECDH P-256、AES-256-GCM、WSS Relay 与 STORM AURORA FLUID 构建。",
-            "guide_body" to "1. 输入 STORM ID、IP:端口或 SC1 邀请码。\n2. 在两端核对 SAS 安全码。\n3. 双指捏合可缩放画面。"
+            "ack_body" to "基于 Kotlin、OkHttp、ECDH P-256、AES-256-GCM、WSS Relay 与 STORM HYPER VELVET 构建。",
+            "guide_body" to "1. 输入 STORM ID、IP:端口或 SC1 邀请码。\n2. 在两端核对 SAS 安全码。\n3. 双指捏合可缩放画面。",
+            "sub_system" to "系统",
+            "sub_backup" to "备份与恢复",
+            "lbl_scale" to "界面缩放",
+            "scale_auto" to "自动 (100%)",
+            "preview_title" to "实时外观预览",
+            "backup_export" to "导出备份 JSON",
+            "backup_import" to "导入备份 JSON",
+            "backup_saved" to "备份已保存",
+            "backup_loaded" to "备份已恢复",
+            "guide_search" to "搜索使用指南...",
+            "keyboard_btn" to "键盘",
+            "kpi_val_public" to "公共目录",
+            "kpi_val_app" to "应用存储",
+            "kpi_val_client" to "客户端",
+            "storage_perm_title" to "存储访问权限",
+            "storage_perm_msg" to "授予 /STORM CONNECT 目录访问权限，或继续使用应用专用存储。",
+            "storage_perm_grant" to "授予权限",
+            "storage_perm_skip" to "应用存储"
         )
     )
 

@@ -21,8 +21,7 @@ public interface ITransportChannel : IAsyncDisposable
 
 public static class FrameCodec
 {
-    public const int HeaderSize = 10; // [4B Magic][1B Version][1B Type][1B Flags][4B PayloadLen] -> wait: 4+1+1+1+4 = 11 bytes!
-    public const int WireHeaderBytes = 11;
+    public const int WireHeaderBytes = 11; // [4B Magic][1B Version][1B Type][1B Flags][4B PayloadLen]
     public const byte FlagCompressed = 0x01;
     public const byte FlagEncrypted = 0x02;
 
@@ -48,13 +47,29 @@ public static class FrameCodec
         return ms.ToArray();
     }
 
-    public static byte[] Decompress(ReadOnlySpan<byte> compressed)
+    public static byte[] Decompress(ReadOnlySpan<byte> compressed, int maxOutputBytes = ProtocolConstants.MaxPacketPayloadBytes)
     {
         using var input = new MemoryStream(compressed.ToArray());
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
         using var output = new MemoryStream();
-        deflate.CopyTo(output);
-        return output.ToArray();
+        var buf = ArrayPool<byte>.Shared.Rent(16384);
+        try
+        {
+            int total = 0;
+            int read;
+            while ((read = deflate.Read(buf, 0, buf.Length)) > 0)
+            {
+                total += read;
+                if (total > maxOutputBytes)
+                    throw new InvalidDataException($"Decompressed payload exceeded limit ({maxOutputBytes} bytes).");
+                output.Write(buf, 0, read);
+            }
+            return output.ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buf);
+        }
     }
 
     public static byte[] SerializeJson<T>(T value)
@@ -163,6 +178,7 @@ public sealed class TcpTransportChannel : ITransportChannel
             return ValueTask.CompletedTask;
         try { _stream.Dispose(); } catch { }
         try { _client.Dispose(); } catch { }
+        try { _sendLock.Dispose(); } catch { }
         return ValueTask.CompletedTask;
     }
 }
@@ -264,6 +280,7 @@ public sealed class WebSocketTransportChannel : ITransportChannel
         }
         catch { }
         try { _ws.Dispose(); } catch { }
+        try { _sendLock.Dispose(); } catch { }
     }
 }
 
@@ -379,5 +396,6 @@ public sealed class EncryptedTransportChannel : ITransportChannel
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _inner.DisposeAsync().ConfigureAwait(false);
         _crypto.Dispose();
+        try { _sendLock.Dispose(); } catch { }
     }
 }

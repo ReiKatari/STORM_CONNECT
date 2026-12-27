@@ -38,7 +38,18 @@ public sealed class AppSettings
     public string Accent { get; set; } = "Violet";
     public string FontFamily { get; set; } = "Century Gothic";
     public double UiScale { get; set; } = 1.0;
+    public string UiScalePreset { get; set; } = "auto";
     public bool SidebarCollapsed { get; set; }
+    public bool ReducedMotion { get; set; }
+    public bool CloseToTray { get; set; } = true;
+    public bool SyncEcosystemProfile { get; set; } = true;
+    public int AutoCheckUpdateHours { get; set; } = 24;
+
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
 
     public bool AllowIncoming { get; set; } = true;
     public bool EnableUnattendedPassword { get; set; } = true;
@@ -58,30 +69,48 @@ public sealed class AppSettings
 
     public string? UnattendedPasswordHash { get; set; }
     public string? UnattendedSaltBase64 { get; set; }
+    // Legacy property kept nullable for migration cleanup; host never persists plaintext/DPAPI raw password
     public string? UnattendedProtectedRawBase64 { get; set; }
 
     public List<AddressBookEntry> AddressBook { get; set; } = [];
     public List<AuditLogEntry> AuditLogs { get; set; } = [];
 }
 
+public sealed class SettingsBackupBundle
+{
+    public string Schema { get; set; } = "storm.connect.backup/1";
+    public DateTime ExportedUtc { get; set; } = DateTime.UtcNow;
+    public AppSettings Settings { get; set; } = new();
+}
+
 public sealed class SettingsStore
 {
     private readonly string _dataDir;
     private readonly string _settingsPath;
+    private readonly string? _ecosystemProfilePathOverride;
 
     public AppSettings Current { get; private set; } = new();
     public string DataDirectory => _dataDir;
     public bool IsPortable { get; }
 
-    public SettingsStore()
+    public SettingsStore(string? dataDirOverride = null, string? ecosystemProfilePathOverride = null)
     {
-        var baseDir = AppContext.BaseDirectory;
-        IsPortable = File.Exists(Path.Combine(baseDir, "portable.marker")) ||
-                     File.Exists(Path.Combine(baseDir, "STORM_PORTABLE.txt"));
+        _ecosystemProfilePathOverride = ecosystemProfilePathOverride;
+        if (!string.IsNullOrWhiteSpace(dataDirOverride))
+        {
+            IsPortable = false;
+            _dataDir = dataDirOverride;
+        }
+        else
+        {
+            var baseDir = AppContext.BaseDirectory;
+            IsPortable = File.Exists(Path.Combine(baseDir, "portable.marker")) ||
+                         File.Exists(Path.Combine(baseDir, "STORM_PORTABLE.txt"));
 
-        _dataDir = IsPortable
-            ? Path.Combine(baseDir, "Data")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "STORM CONNECT");
+            _dataDir = IsPortable
+                ? Path.Combine(baseDir, "Data")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "STORM CONNECT");
+        }
 
         Directory.CreateDirectory(_dataDir);
         _settingsPath = Path.Combine(_dataDir, "settings.json");
@@ -125,6 +154,13 @@ public sealed class SettingsStore
             dirty = true;
         }
 
+        // Security cleanup: never retain reversible DPAPI raw host unattended password on disk
+        if (!string.IsNullOrEmpty(Current.UnattendedProtectedRawBase64))
+        {
+            Current.UnattendedProtectedRawBase64 = null;
+            dirty = true;
+        }
+
         if (string.Equals(Current.Language, "pt", StringComparison.OrdinalIgnoreCase))
         {
             Current.Language = "pt-BR";
@@ -136,13 +172,38 @@ public sealed class SettingsStore
             dirty = true;
         }
 
+        // Normalize legacy font names to STORM HYPER VELVET 2.0.0 canonical catalog
+        if (string.Equals(Current.FontFamily, "Rajdhani", StringComparison.OrdinalIgnoreCase))
+        {
+            Current.FontFamily = "Orbitron";
+            dirty = true;
+        }
+        else if (string.Equals(Current.FontFamily, "Cascadia Code", StringComparison.OrdinalIgnoreCase))
+        {
+            Current.FontFamily = "Fira Code";
+            dirty = true;
+        }
+
         if (!ThemeService.Fonts.Any(f => string.Equals(f.DisplayName, Current.FontFamily, StringComparison.OrdinalIgnoreCase)))
         {
             Current.FontFamily = ThemeService.Fonts[0].DisplayName;
             dirty = true;
         }
 
-        if (dirty) Save();
+        if (string.IsNullOrWhiteSpace(Current.UiScalePreset))
+        {
+            Current.UiScalePreset = Math.Abs(Current.UiScale - 1.0) < 0.005 ? "auto" : ((int)Math.Round(Current.UiScale * 100)).ToString();
+            dirty = true;
+        }
+
+        if (Current.SyncEcosystemProfile)
+        {
+            var eco = EcosystemProfileService.ReadProfile(_ecosystemProfilePathOverride);
+            if (eco is not null && EcosystemProfileService.ApplyToSettings(Current, eco))
+                dirty = true;
+        }
+
+        if (dirty) Save(syncEcosystem: false);
     }
 
     private static string GenerateOwnerToken()
@@ -155,14 +216,124 @@ public sealed class SettingsStore
         !string.IsNullOrWhiteSpace(Current.UnattendedPasswordHash) &&
         !string.IsNullOrWhiteSpace(Current.UnattendedSaltBase64);
 
-    public void Save()
+    public void Save(bool syncEcosystem = true)
     {
         try
         {
+            Current.UnattendedProtectedRawBase64 = null;
             var json = JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_settingsPath, json, Encoding.UTF8);
+            var tmp = $"{_settingsPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, json, Encoding.UTF8);
+            File.Move(tmp, _settingsPath, overwrite: true);
+
+            if (syncEcosystem && Current.SyncEcosystemProfile)
+            {
+                try { EcosystemProfileService.WriteProfile(Current, _ecosystemProfilePathOverride); } catch { }
+            }
         }
         catch { }
+    }
+
+    public string ExportBackupJson(bool includeAddressBook = true, bool includeAuditLogs = false)
+    {
+        var copy = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(Current)) ?? new AppSettings();
+        // Scrub machine-bound DPAPI secrets & private host auth hashes so exported JSON is portable & safe
+        copy.RelayOwnerToken = string.Empty;
+        copy.UnattendedPasswordHash = null;
+        copy.UnattendedSaltBase64 = null;
+        copy.UnattendedProtectedRawBase64 = null;
+        if (!includeAddressBook)
+        {
+            copy.AddressBook = [];
+        }
+        else
+        {
+            foreach (var entry in copy.AddressBook)
+                entry.SavedPasswordProtectedBase64 = null;
+        }
+        if (!includeAuditLogs)
+            copy.AuditLogs = [];
+
+        var bundle = new SettingsBackupBundle
+        {
+            Schema = "storm.connect.backup/1",
+            ExportedUtc = DateTime.UtcNow,
+            Settings = copy
+        };
+        return JsonSerializer.Serialize(bundle, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    public bool ImportBackupJson(string json, bool importAddressBook = true, bool importAuditLogs = false)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        AppSettings? imported = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("Settings", out var sProp) && sProp.ValueKind == JsonValueKind.Object)
+                imported = JsonSerializer.Deserialize<AppSettings>(sProp.GetRawText());
+            else
+                imported = JsonSerializer.Deserialize<AppSettings>(json);
+        }
+        catch
+        {
+            return false;
+        }
+        if (imported is null) return false;
+
+        // Preserve local device identity, owner token, and unattended credentials
+        Current.Language = string.IsNullOrWhiteSpace(imported.Language) ? Current.Language : imported.Language;
+        Current.Theme = string.IsNullOrWhiteSpace(imported.Theme) ? Current.Theme : imported.Theme;
+        Current.Accent = string.IsNullOrWhiteSpace(imported.Accent) ? Current.Accent : imported.Accent;
+        Current.FontFamily = string.IsNullOrWhiteSpace(imported.FontFamily) ? Current.FontFamily : imported.FontFamily;
+        Current.UiScale = Math.Clamp(imported.UiScale, 0.75, 2.0);
+        Current.UiScalePreset = string.IsNullOrWhiteSpace(imported.UiScalePreset) ? "auto" : imported.UiScalePreset;
+        Current.SidebarCollapsed = imported.SidebarCollapsed;
+        Current.ReducedMotion = imported.ReducedMotion;
+        Current.CloseToTray = imported.CloseToTray;
+        Current.SyncEcosystemProfile = imported.SyncEcosystemProfile;
+        Current.AutoCheckUpdateHours = Math.Clamp(imported.AutoCheckUpdateHours, 1, 720);
+        Current.AllowIncoming = imported.AllowIncoming;
+        Current.DefaultAllowControl = imported.DefaultAllowControl;
+        Current.DefaultAllowClipboard = imported.DefaultAllowClipboard;
+        Current.DefaultAllowFileTransfer = imported.DefaultAllowFileTransfer;
+        Current.DefaultAllowAudio = imported.DefaultAllowAudio;
+        Current.DefaultAllowSystemActions = imported.DefaultAllowSystemActions;
+        Current.DirectPort = imported.DirectPort is > 0 and <= 65535 ? imported.DirectPort : Current.DirectPort;
+        Current.RelayUrl = imported.RelayUrl ?? string.Empty;
+        Current.EnableRelay = imported.EnableRelay;
+        Current.EnableLocalRelayHost = imported.EnableLocalRelayHost;
+        Current.ConnectionMethodIndex = Math.Clamp(imported.ConnectionMethodIndex, 0, 2);
+        Current.JpegQuality = Math.Clamp(imported.JpegQuality, 25, 95);
+        Current.StartMinimizedToTray = imported.StartMinimizedToTray;
+
+        if (importAddressBook && imported.AddressBook is not null)
+        {
+            foreach (var entry in imported.AddressBook)
+            {
+                entry.SavedPasswordProtectedBase64 = null;
+                var existing = FindAddressBookEntry(string.IsNullOrWhiteSpace(entry.StormId) ? entry.HostOrIp : entry.StormId);
+                if (existing is null)
+                    Current.AddressBook.Add(entry);
+                else
+                {
+                    existing.Alias = entry.Alias;
+                    existing.HostOrIp = entry.HostOrIp;
+                    existing.MacAddress = entry.MacAddress;
+                    existing.Group = entry.Group;
+                    existing.Notes = entry.Notes;
+                    existing.IsFavorite = entry.IsFavorite;
+                }
+            }
+        }
+
+        if (importAuditLogs && imported.AuditLogs is not null)
+        {
+            Current.AuditLogs = imported.AuditLogs.Take(200).ToList();
+        }
+
+        Save(syncEcosystem: true);
+        return true;
     }
 
     public void SetUnattendedPassword(string? plainPassword)
@@ -180,9 +351,9 @@ public sealed class SettingsStore
             Current.UnattendedSaltBase64 = Convert.ToBase64String(salt);
             Current.UnattendedPasswordHash = CryptoSession.HashPassword(plainPassword, salt);
             Current.EnableUnattendedPassword = true;
-            Current.UnattendedProtectedRawBase64 = ProtectSecret(plainPassword);
+            Current.UnattendedProtectedRawBase64 = null;
         }
-        Save();
+        Save(syncEcosystem: false);
     }
 
     public (string? Hash, byte[]? Salt) GetUnattendedCredentials()
@@ -266,7 +437,7 @@ public sealed class SettingsStore
             existing.AutoLoginWithPassword = true;
         }
         existing.LastConnectedUtc = DateTime.UtcNow;
-        Save();
+        Save(syncEcosystem: false);
     }
 
     public void AddAudit(string peer, string mode, string action)
@@ -280,12 +451,11 @@ public sealed class SettingsStore
         });
         if (Current.AuditLogs.Count > 200)
             Current.AuditLogs.RemoveRange(200, Current.AuditLogs.Count - 200);
-        Save();
+        Save(syncEcosystem: false);
     }
 
     private static string GenerateStormId()
     {
-        // Deterministic-length 9-digit STORM ID starting from 100..999
         int first = RandomNumberGenerator.GetInt32(100, 1000);
         int mid = RandomNumberGenerator.GetInt32(100, 1000);
         int last = RandomNumberGenerator.GetInt32(100, 1000);

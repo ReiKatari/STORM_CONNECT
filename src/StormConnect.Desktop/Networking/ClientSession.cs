@@ -52,7 +52,7 @@ public sealed class ClientSession : IAsyncDisposable
     private WriteableBitmap? _bitmap;
     private readonly object _bmpLock = new();
     private readonly AudioStreamer _audio = new();
-    private readonly ConcurrentDictionary<string, (FileStream Stream, string LocalPath, string FileName, long Total, long Done, DateTime StartUtc)> _downloads = new();
+    private readonly ConcurrentDictionary<string, (FileStream Stream, string LocalPath, string FileName, long Total, long Done, DateTime StartUtc, IncrementalHash Hasher, string? ExpectedSha)> _downloads = new();
 
     private long _bytesRxWindow;
     private int _framesWindow;
@@ -712,19 +712,36 @@ public sealed class ClientSession : IAsyncDisposable
                         var init = FrameCodec.DeserializeJson<FileTransferInitPayload>(pkt.Payload);
                         if (init is not null && !init.IsUploadToRemote)
                         {
-                            var localSavePath = Path.Combine(
+                            var downloadsRoot = Path.GetFullPath(Path.Combine(
                                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                                 "Downloads",
-                                "STORM CONNECT",
-                                init.FileName);
-                            Directory.CreateDirectory(Path.GetDirectoryName(localSavePath)!);
+                                "STORM CONNECT"));
+                            Directory.CreateDirectory(downloadsRoot);
+                            var safeFileName = Path.GetFileName(init.FileName ?? string.Empty).Trim();
+                            if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
+                                safeFileName = $"download_{Guid.NewGuid():N}.bin";
+                            foreach (var ch in Path.GetInvalidFileNameChars())
+                                safeFileName = safeFileName.Replace(ch, '_');
+                            var localSavePath = Path.GetFullPath(Path.Combine(downloadsRoot, safeFileName));
+                            var rootWithSep = downloadsRoot.EndsWith(Path.DirectorySeparatorChar) ? downloadsRoot : downloadsRoot + Path.DirectorySeparatorChar;
+                            if (!localSavePath.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+                            {
+                                FileTransferProgressed?.Invoke(new FileTransferProgress(init.TransferId, safeFileName, false, 0, init.TotalBytes, 0, false, "Blocked unsafe file path"));
+                                break;
+                            }
+
                             var fs = new FileStream(localSavePath, FileMode.Create, FileAccess.Write, FileShare.None);
-                            _downloads[init.TransferId] = (fs, localSavePath, init.FileName, init.TotalBytes, 0, DateTime.UtcNow);
+                            var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                            _downloads[init.TransferId.Trim()] = (fs, localSavePath, safeFileName, init.TotalBytes, 0, DateTime.UtcNow, hasher, init.Sha256Hex);
                             if (init.TotalBytes == 0)
                             {
                                 await fs.DisposeAsync().ConfigureAwait(false);
-                                _downloads.TryRemove(init.TransferId, out _);
-                                FileTransferProgressed?.Invoke(new FileTransferProgress(init.TransferId, init.FileName, false, 0, 0, 0, true, null));
+                                var zeroSha = Convert.ToHexString(hasher.GetHashAndReset());
+                                hasher.Dispose();
+                                _downloads.TryRemove(init.TransferId.Trim(), out _);
+                                bool shaOk = string.IsNullOrWhiteSpace(init.Sha256Hex) || string.Equals(zeroSha, init.Sha256Hex, StringComparison.OrdinalIgnoreCase);
+                                if (!shaOk) { try { File.Delete(localSavePath); } catch { } }
+                                FileTransferProgressed?.Invoke(new FileTransferProgress(init.TransferId, safeFileName, false, 0, 0, 0, shaOk, shaOk ? null : "SHA-256 mismatch"));
                             }
                         }
                         break;
@@ -734,20 +751,32 @@ public sealed class ClientSession : IAsyncDisposable
                         {
                             var tid = Encoding.ASCII.GetString(pkt.Payload, 0, 32).Trim();
                             int dataLen = BitConverter.ToInt32(pkt.Payload, 32);
+                            if (dataLen < 0 || 36 + dataLen > pkt.Payload.Length)
+                                break;
                             if (_downloads.TryGetValue(tid, out var d))
                             {
                                 await d.Stream.WriteAsync(pkt.Payload.AsMemory(36, dataLen), ct).ConfigureAwait(false);
+                                d.Hasher.AppendData(pkt.Payload, 36, dataLen);
                                 long done = d.Done + dataLen;
-                                _downloads[tid] = (d.Stream, d.LocalPath, d.FileName, d.Total, done, d.StartUtc);
+                                _downloads[tid] = (d.Stream, d.LocalPath, d.FileName, d.Total, done, d.StartUtc, d.Hasher, d.ExpectedSha);
                                 double sec = Math.Max(0.05, (DateTime.UtcNow - d.StartUtc).TotalSeconds);
                                 double mbps = (done * 8.0 / 1_000_000.0) / sec;
                                 bool completed = done >= d.Total;
+                                string? err = null;
                                 if (completed)
                                 {
                                     await d.Stream.DisposeAsync().ConfigureAwait(false);
+                                    var actualSha = Convert.ToHexString(d.Hasher.GetHashAndReset());
+                                    d.Hasher.Dispose();
                                     _downloads.TryRemove(tid, out _);
+                                    if (!string.IsNullOrWhiteSpace(d.ExpectedSha) && !string.Equals(actualSha, d.ExpectedSha, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        try { File.Delete(d.LocalPath); } catch { }
+                                        completed = false;
+                                        err = "SHA-256 integrity check failed";
+                                    }
                                 }
-                                FileTransferProgressed?.Invoke(new FileTransferProgress(tid, d.FileName, false, done, d.Total, Math.Round(mbps, 2), completed, null));
+                                FileTransferProgressed?.Invoke(new FileTransferProgress(tid, d.FileName, false, done, d.Total, Math.Round(mbps, 2), completed, err));
                             }
                         }
                         break;
@@ -1136,6 +1165,12 @@ public sealed class ClientSession : IAsyncDisposable
             await _channel.DisposeAsync().ConfigureAwait(false);
             _channel = null;
         }
+        foreach (var d in _downloads.Values)
+        {
+            try { await d.Stream.DisposeAsync().ConfigureAwait(false); } catch { }
+            try { d.Hasher.Dispose(); } catch { }
+        }
+        _downloads.Clear();
         _cts?.Dispose();
     }
 }

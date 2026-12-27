@@ -29,17 +29,13 @@ import java.util.concurrent.TimeUnit
  * Includes MQTT PINGREQ keepalive, bounded packet assembly, chunk deduplication, and stale TTL cleanup.
  */
 class MqttWssClient {
-    private val rxMessages = Channel<Pair<String, ByteArray>>(Channel.UNLIMITED)
+    private val rxMessages = Channel<Pair<String, ByteArray>>(capacity = 256)
     private val connAck = Channel<Boolean>(1)
     private val subAcks = ConcurrentHashMap<Int, kotlinx.coroutines.CompletableDeferred<Boolean>>()
     private val streamBuf = ByteArrayOutputStream()
     private val keepAliveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pingJob: Job? = null
-    private val client = OkHttpClient.Builder()
-        .pingInterval(15, TimeUnit.SECONDS)
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
+    private val client = StormHttpClients.wsClient
 
     @Volatile
     var isConnected = false
@@ -97,23 +93,31 @@ class MqttWssClient {
 
     private fun parseIncomingBytes(chunk: ByteArray) {
         synchronized(streamBuf) {
+            if (streamBuf.size() + chunk.size > MAX_STREAM_BUFFER_BYTES) {
+                streamBuf.reset()
+                isConnected = false
+                runCatching { ws.close(1009, "buffer_limit") }
+                rxMessages.close()
+                return
+            }
             streamBuf.write(chunk)
             val all = streamBuf.toByteArray()
             var pos = 0
             while (pos + 2 <= all.size) {
                 val hdr = all[pos].toInt() and 0xFF
-                var idx = pos + 1
-                var mult = 1
-                var remLen = 0
-                var b: Int
-                var ok = true
-                do {
-                    if (idx >= all.size) { ok = false; break }
-                    b = all[idx++].toInt() and 0xFF
-                    remLen += (b and 127) * mult
-                    mult *= 128
-                } while ((b and 128) != 0)
-                if (!ok || idx + remLen > all.size) break
+                val parsed = parseMqttRemainingLength(all, pos + 1, all.size)
+                if (parsed == null) break // incomplete header
+                if (parsed.first < 0) {
+                    // Malformed >4-byte MQTT varint: fail closed
+                    streamBuf.reset()
+                    isConnected = false
+                    runCatching { ws.close(1002, "malformed_mqtt") }
+                    rxMessages.close()
+                    return
+                }
+                val remLen = parsed.first
+                val idx = parsed.second
+                if (idx + remLen > all.size) break
 
                 val body = all.copyOfRange(idx, idx + remLen)
                 pos = idx + remLen
@@ -202,8 +206,8 @@ class MqttWssClient {
         isConnected = false
         pingJob?.cancel()
         keepAliveScope.cancel()
-        try { ws.close(1000, "bye") } catch (_: Exception) {}
-        try { client.dispatcher.executorService.shutdown() } catch (_: Exception) {}
+        try { if (::ws.isInitialized) ws.close(1000, "bye") } catch (_: Exception) {}
+        rxMessages.close()
     }
 
     private fun writeRemLen(out: ByteArrayOutputStream, len0: Int) {
@@ -217,6 +221,28 @@ class MqttWssClient {
     }
 
     companion object {
+        const val MAX_STREAM_BUFFER_BYTES = 4 * 1024 * 1024
+
+        /**
+         * Parses MQTT 3.1.1 remaining length (max 4 bytes).
+         * Returns null if more bytes are needed, (-1 to -1) if malformed (>4 bytes), or (length to nextIdx).
+         */
+        fun parseMqttRemainingLength(buf: ByteArray, startIdx: Int, limit: Int): Pair<Int, Int>? {
+            var idx = startIdx
+            var mult = 1
+            var remLen = 0
+            var count = 0
+            while (true) {
+                if (idx >= limit) return null
+                val b = buf[idx++].toInt() and 0xFF
+                count++
+                if (count > 4) return -1 to -1
+                remLen += (b and 127) * mult
+                if ((b and 128) == 0) return remLen to idx
+                mult *= 128
+            }
+        }
+
         val PUBLIC_BROKERS = listOf(
             "wss://test.mosquitto.org:8081/mqtt",
             "wss://broker.hivemq.com:8884/mqtt"

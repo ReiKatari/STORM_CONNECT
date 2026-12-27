@@ -452,19 +452,33 @@ public sealed class TileDeltaEncoder
 
     public static (int Width, int Height, List<VideoTileRect> Rects) DeserializeVideoUpdate(byte[] data)
     {
+        if (data is null || data.Length < 10)
+            throw new InvalidDataException("Video update frame header is truncated.");
+
         int w = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(0, 4));
         int h = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4, 4));
         int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8, 2));
+        if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
+            throw new InvalidDataException($"Invalid video frame dimensions: {w}x{h}.");
+
+        int maxPossibleRects = (data.Length - 10) / 20;
+        if (count > maxPossibleRects)
+            throw new InvalidDataException($"Video tile count ({count}) exceeds frame payload capacity ({maxPossibleRects}).");
+
         var rects = new List<VideoTileRect>(count);
 
         int offset = 10;
         for (int i = 0; i < count; i++)
         {
+            if (offset + 20 > data.Length)
+                throw new InvalidDataException("Truncated video tile header.");
             int x = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4));
             int y = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset + 4, 4));
             int rw = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset + 8, 4));
             int rh = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset + 12, 4));
             int jlen = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset + 16, 4));
+            if (jlen < 0 || offset + 20 + jlen > data.Length)
+                throw new InvalidDataException($"Invalid video tile JPEG length ({jlen}) at offset {offset}.");
             var jpg = new byte[jlen];
             Buffer.BlockCopy(data, offset + 20, jpg, 0, jlen);
             rects.Add(new VideoTileRect(x, y, rw, rh, jpg));

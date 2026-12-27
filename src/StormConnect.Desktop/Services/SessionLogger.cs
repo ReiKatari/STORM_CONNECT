@@ -31,7 +31,9 @@ public static class SessionLogger
             {
                 if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 64 * 1024)
                 {
-                    File.WriteAllText(LogPath, $"[{DateTime.Now:dd.MM.yyyy HH:mm:ss}] [LOG] Rotated{Environment.NewLine}", Encoding.UTF8);
+                    var backupPath = LogPath + ".1";
+                    try { File.Move(LogPath, backupPath, overwrite: true); } catch { }
+                    File.WriteAllText(LogPath, $"[{DateTime.Now:dd.MM.yyyy HH:mm:ss}] [LOG] Rotated to session.log.1{Environment.NewLine}", Encoding.UTF8);
                 }
                 File.AppendAllText(LogPath, $"[{DateTime.Now:dd.MM.yyyy HH:mm:ss}] [{category}] {message}{Environment.NewLine}", Encoding.UTF8);
             }
