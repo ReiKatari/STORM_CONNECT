@@ -5,8 +5,8 @@
 <h1 align="center">STORM CONNECT</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/C%23-.NET_Desktop-8b5cf6?style=for-the-badge&logo=dotnet&logoColor=white" alt="C# .NET Desktop"/>
-  <img src="https://img.shields.io/badge/Android-Kotlin_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Android Kotlin APK"/>
+  <img src="https://img.shields.io/badge/Rust-Pure_Rust_Core_%2B_Desktop-f97316?style=for-the-badge&logo=rust&logoColor=white" alt="Pure Rust Core + Desktop"/>
+  <img src="https://img.shields.io/badge/Android-Rust_JNI_%2B_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Android Rust JNI + APK"/>
   <img src="https://img.shields.io/badge/E2EE-ECDH_P--256_%2B_AES--256--GCM-06b6d4?style=for-the-badge" alt="E2EE ECDH P-256 + AES-256-GCM"/>
   <img src="https://img.shields.io/badge/Capture-DXGI_%2B_64x64_Delta-3b82f6?style=for-the-badge" alt="Capture DXGI + 64x64 Delta"/>
   <img src="https://img.shields.io/badge/Network-Direct_%2B_WSS_Mesh_%2B_Relay-6366f1?style=for-the-badge" alt="Network Direct + WSS Mesh + Relay"/>
@@ -16,18 +16,18 @@
 
 ## Описание
 
-**STORM CONNECT** - высокоскоростная система удаленного рабочего стола, многомониторного управления, сквозной передачи файлов, аудиостриминга и защищенной ретрансляции трафика для Windows и Android в экосистеме STORM. Приложение сочетает нативный захват экрана DXGI Desktop Duplication с потайловым `64x64` delta-сжатием, криптографическую защиту всех каналов связи по схеме ECDH P-256 + HKDF-SHA256 + AES-256-GCM с проверкой кода безопасности SAS (`XXXX-XXXX-XXXX`), умную маршрутизацию от прямых LAN/VPN-туннелей до бессерверной сети MQTT-over-WSS и собственного WSS-ретранслятора `StormConnect.Relay`, а также унифицированный интерфейс `STORM HYPER VELVET` с поддержкой 16 языков (включая RTL), 9 тем и нативного Android-клиента.
+**STORM CONNECT** - высокоскоростная система удаленного рабочего стола, многомониторного управления, сквозной передачи файлов, аудиостриминга и защищенной ретрансляции трафика для Windows и Android в экосистеме STORM. Приложение сочетает нативный захват экрана DXGI Desktop Duplication с потайловым `64x64` delta-сжатием, криптографическую защиту всех каналов связи по схеме ECDH P-256 + HKDF-SHA256 + AES-256-GCM с проверкой кода безопасности SAS (`XXXX-XXXX-XXXX`), умную маршрутизацию от прямых LAN/VPN-туннелей до бессерверной сети MQTT-over-WSS и собственного WSS-ретранслятора `storm-connect-relay`, а также унифицированный интерфейс `STORM HYPER VELVET` с поддержкой 16 языков (включая RTL), 9 тем и нативного Android-клиента.
 
 ## Происхождение и форки
 
-**STORM CONNECT** создан как независимый высокопроизводительный комплекс удаленного доступа и управления рабочим столом для экосистемы STORM на базе открытых криптографических и сетевых протоколов без привязки к сторонним облачным сервисам. Проект объединяет нативный десктопный клиент на C# / .NET, мобильный клиент на Kotlin для Android и собственный сервер ретрансляции `StormConnect.Relay` в едином визуальном стандарте `STORM HYPER VELVET`.
+**STORM CONNECT** создан как независимый высокопроизводительный комплекс удаленного доступа и управления рабочим столом для экосистемы STORM на базе открытых криптографических и сетевых протоколов без привязки к сторонним облачным сервисам. Проект объединяет нативный десктопный клиент и хост на чистом Rust (`tao` + `wry` WebView2), мобильный клиент Android на едином Rust-ядре через JNI (`libstorm_connect_core.so`) и собственный сервер ретрансляции `storm-connect-relay` в едином визуальном стандарте `STORM HYPER VELVET`.
 
 ## Описание технологического стека
 
-- **Ядро и десктопный клиент**: C# (`.cs`), .NET Desktop / .NET SDK 10, Native DXGI Desktop Duplication, потайловое (`64x64`) delta-кодирование и билинейное масштабирование.
-- **Мобильный клиент**: Kotlin (`.kt`), Android SDK, JDK 21, матричный рендеринг экрана, No-SAF файловый менеджер и интеграция Samsung Game Booster.
-- **Криптография и защита**: ECDH P-256, HKDF-SHA256, AES-256-GCM, проверочный код SAS (`XXXX-XXXX-XXXX`), PBKDF2-SHA256, SHA-256, проверка заголовка `PE (MZ)` и подписи Authenticode.
-- **Сеть и ретрансляция**: LAN UDP Discovery, IPv4/IPv6 Dual-Stack, UPnP IGD, NAT-PMP, STUN, VPN (Tailscale, ZeroTier, Radmin, WireGuard), MQTT-over-WSS (`Public Serverless Mesh`) и `StormConnect.Relay` (WebSocket + UDP-сигнализация).
+- **Ядро и десктопный клиент**: Чистый Rust (`storm-connect-protocol`, `storm-connect-core`, `storm-connect-desktop`), `tao` + `wry` WebView2, Native DXGI Desktop Duplication + GDI fallback, потайловое (`64x64`) delta-кодирование на `rayon` и билинейное масштабирование.
+- **Мобильный клиент**: Единое чистое Rust-ядро `libstorm_connect_core.so` (JNI под `arm64-v8a`, `armeabi-v7a`, `x86_64`), облегченная оболочка Kotlin (`MainActivity`, `StormBackgroundService`), GPU-поток 60 FPS и интеграция Samsung Game Booster.
+- **Криптография и защита**: ECDH P-256, HKDF-SHA256, AES-256-GCM, проверочный код SAS (`XXXX-XXXX-XXXX`), PBKDF2-SHA256, SHA-256, проверка заголовка `PE (MZ)` и подписи Authenticode (`WinVerifyTrust`).
+- **Сеть и ретрансляция**: LAN UDP Discovery, IPv4/IPv6 Dual-Stack, UPnP IGD, NAT-PMP, STUN, VPN (Tailscale, ZeroTier, Radmin, WireGuard), MQTT-over-WSS (`Public Serverless Mesh`) и `storm-connect-relay` (WebSocket + UDP-сигнализация).
 - **Интерфейс и локализация**: Дизайн-система `STORM HYPER VELVET`, 9 тем, 13 акцентов, 11 шрифтов (`Century Gothic` + встроенные TTF), 16 языков с RTL, JSON-профиль `%AppData%\STORM\ecosystem_profile.json` и резервное копирование.
 - **Сборка и деплой**: `STORM CONNECT.sln`, скрипты `build_all.ps1` (`.ps1`, `.bat`, `.py`), Docker Compose и Nginx (`deploy/nginx-storm-connect-relay.conf`).
 
@@ -42,25 +42,25 @@
 - **Двухпанельный файловый менеджер и Drag-and-Drop**: Просмотр дисков и папок удаленного ПК, потоковая загрузка и скачивание блоками по 256 КБ с защитой от обхода каталогов (path traversal) и проверкой целостности SHA-256, плюс перетаскивание файлов прямо в окно удаленного экрана.
 - **Адресная книга, Wake-on-LAN и гибкая безопасность**: Группировка устройств, пробуждение ПК по локальной сети (Magic Packet), одноразовый PIN с защитой от перебора, пароль постоянного доступа на базе PBKDF2-SHA256 без хранения открытого пароля, интерактивное окно подтверждения прав и журнал аудита сессий.
 - **Единый интерфейс STORM HYPER VELVET**: Компактная сетка `HYPER COMPACT PRO`, выделение `VELVET NEUMORPH`, тонкая `1px` видимая огранка полей без засветов, жирные подписи полей и столбцов, кнопки с контрастом WCAG AA >= 4.5:1 (`#FFFFFF`), векторные иконки с палитрами для темных тем и светлой `DAY`, 9 тем, 13 акцентов, 11 шрифтов (`Century Gothic` по умолчанию), 16 языков (включая RTL), 4 канонические вкладки настроек, синхронизация `%AppData%\STORM\ecosystem_profile.json`, Single-Instance, трей по `[X]`, память геометрии окна и Windows 11 Snap Layouts.
-- **Нативный клиент Android и автообновление**: Клиент на Kotlin в стиле `STORM HYPER VELVET` с матричным масштабированием щипком и панорамированием, прокруткой двумя пальцами, правым кликом долгим нажатием, экранной и аппаратной клавиатурой, JSON-бэкапом, No-SAF-устойчивым файловым браузером, оптимизацией под малый объем ОЗУ, сохранением в `/storage/emulated/0/STORM CONNECT/downloads`, интеграцией с Samsung Game Booster и автообновлением APK, а на Windows - проверкой HTTPS, заголовка `PE (MZ)`, SHA-256 и подписи Authenticode.
+- **Нативный клиент Android и автообновление**: Клиент Android на едином Rust-ядре (`libstorm_connect_core.so`) в стиле `STORM HYPER VELVET` с матричным масштабированием щипком и панорамированием, прокруткой двумя пальцами, правым кликом долгим нажатием, экранной и аппаратной клавиатурой, JSON-бэкапом, No-SAF-устойчивым файловым браузером, оптимизацией под малый объем ОЗУ, сохранением в `/storage/emulated/0/STORM CONNECT/downloads`, интеграцией с Samsung Game Booster и автообновлением APK, а на Windows - проверкой HTTPS, заголовка `PE (MZ)`, SHA-256 и подписи Authenticode (`WinVerifyTrust`).
 
 ## Поддерживаемые платформы и форматы
 
-- **Windows (`x64` / Desktop)**: Нативное приложение на C# / .NET с DXGI-захватом нескольких мониторов, контролем ввода, буфером обмена, аудиостримингом, файловым менеджером, Wake-on-LAN, единым темным установщиком (`Setup.exe` / `Uninstall.exe`), портативным режимом (`Portable.zip`), режимом единственного экземпляра, треем по `[X]`, памятью геометрии окна и Windows 11 Snap Layouts.
-- **Android (`APK` / Kotlin)**: Нативный мобильный клиент в стиле `STORM HYPER VELVET` с матричным масштабированием щипком и панорамированием, прокруткой двумя пальцами, долгим нажатием для правого клика, экранной и аппаратной клавиатурой, JSON-бэкапом, No-SAF-устойчивым файловым браузером, оптимизацией под устройства с малым объемом ОЗУ, каталогом `/storage/emulated/0/STORM CONNECT/downloads`, поддержкой Samsung Game Booster и автообновлением APK.
-- **Linux / Docker (`StormConnect.Relay`)**: Легковесный сервер ретрансляции и UDP-сигнализации (`7443/tcp` и `7444/udp`) с нулевым знанием содержимого, поддержкой Docker Compose, systemd и обратного прокси Nginx TLS (`/connect-relay`, `/ws`, `/session/{token}`, `/health`).
+- **Windows (`x64` / Desktop)**: Нативное приложение на чистом Rust (`STORM CONNECT.exe`) с DXGI-захватом нескольких мониторов, контролем ввода, буфером обмена, аудиостримингом, файловым менеджером, Wake-on-LAN, единым темным установщиком (`Setup.exe` / `Uninstall.exe`), портативным режимом (`Portable.zip`), режимом единственного экземпляра, треем по `[X]`, памятью геометрии окна и Windows 11 Snap Layouts.
+- **Android (`APK` / Rust JNI + Kotlin)**: Мобильный клиент на едином Rust-ядре (`libstorm_connect_core.so`) и JNI-оболочке Kotlin в стиле `STORM HYPER VELVET` с матричным масштабированием щипком и панорамированием, прокруткой двумя пальцами, долгим нажатием для правого клика, экранной и аппаратной клавиатурой, JSON-бэкапом, No-SAF-устойчивым файловым браузером, оптимизацией под устройства с малым объемом ОЗУ, каталогом `/storage/emulated/0/STORM CONNECT/downloads`, поддержкой Samsung Game Booster и автообновлением APK.
+- **Linux / Docker (`storm-connect-relay`)**: Легковесный сервер ретрансляции и UDP-сигнализации (`7443/tcp` и `7444/udp`) с нулевым знанием содержимого, поддержкой Docker Compose, systemd и обратного прокси Nginx TLS (`/connect-relay`, `/ws`, `/session/{token}`, `/health`).
 
 ## Установка и запуск
 
 - **Установщик Windows (`*_Setup.exe`)**: Скачайте и запустите `Setup.exe` для установки в `C:\Program Files\STORM CONNECT` или выбора портативного режима; установщик автоматически настраивает правила Брандмауэра Windows, ярлыки и полноценный деинсталлятор `Uninstall.exe`.
 - **Портативный архив (`*.zip`)**: Распакуйте `Portable.zip` в любую удобную папку без установки в систему и запустите `STORM CONNECT.exe`.
 - **Клиент для Android (`*.apk`)**: Установите пакет `.apk` на устройство Android; данные приложения и загрузки сохраняются в каталог `/storage/emulated/0/STORM CONNECT`.
-- **Сервер ретрансляции (`StormConnect.Relay`)**: Перейдите в каталог `deploy` и выполните `docker compose up -d --build` (порты `7443/tcp` и `7444/udp`), либо подключите конфигурацию `deploy/nginx-storm-connect-relay.conf` для работы за Nginx по `wss://<ваш-домен>/connect-relay`.
+- **Сервер ретрансляции (`storm-connect-relay`)**: Перейдите в каталог `deploy` и выполните `docker compose up -d --build` (порты `7443/tcp` и `7444/udp`), либо подключите конфигурацию `deploy/nginx-storm-connect-relay.conf` для работы за Nginx по `wss://<ваш-домен>/connect-relay`.
 - **Сборка из исходников на Windows**: При наличии .NET SDK 10, JDK 21 и Android SDK запустите `.\build_all.ps1` в корне репозитория - готовые подписанные артефакты сохраняются в папку `Files/`.
 
 ## Благодарности
 
-- **Программы и утилиты**: Встроенный сервер ретрансляции и UDP-сигнализации `StormConnect.Relay`, единый темный установщик Windows с `Uninstall.exe` и скрипт полной сборки `build_all.ps1`.
+- **Программы и утилиты**: Встроенный сервер ретрансляции и UDP-сигнализации `storm-connect-relay`, единый темный установщик Windows с `Uninstall.exe` и скрипт полной сборки `build_all.ps1`.
 - **Технологии и библиотеки**: C# / .NET Desktop, Native DXGI Desktop Duplication, Kotlin для Android, криптографический стек ECDH P-256, HKDF-SHA256, AES-256-GCM, PBKDF2-SHA256 и SHA-256.
 - **Форматы и сервисы**: Сетевые протоколы LAN UDP Discovery, IPv4/IPv6 Dual-Stack, UPnP IGD, NAT-PMP, STUN, MQTT-over-WSS (`test.mosquitto.org`, `broker.hivemq.com`), WebSocket Relay, Docker Compose, Nginx и JSON-профили.
 - **Дизайн-система и экосистема**: Унифицированный стандарт `STORM HYPER VELVET` (сетка `HYPER COMPACT PRO`, выделение `VELVET NEUMORPH`, 9 тем, 13 акцентов, 11 шрифтов с `Century Gothic`, 16 языков с RTL и синхронизация `%AppData%\STORM\ecosystem_profile.json`).

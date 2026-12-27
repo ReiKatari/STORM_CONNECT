@@ -8,10 +8,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <NoWarn>$(NoWarn);WFO1000;SYSLIB0057</NoWarn>
     <ApplicationIcon>..\..\AppIcon.ico</ApplicationIcon>
-    <AssemblyName>STORM_CONNECT_1.5.0_Setup</AssemblyName>
-    <Version>1.5.0</Version>
-    <AssemblyVersion>1.5.0.0</AssemblyVersion>
-    <FileVersion>1.5.0.0</FileVersion>
+    <AssemblyName>STORM_CONNECT_2.0.0_Setup</AssemblyName>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
     <AssemblyTitle>STORM CONNECT</AssemblyTitle>
     <Product>STORM CONNECT</Product>
     <Title>STORM CONNECT</Title>

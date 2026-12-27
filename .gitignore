@@ -103,3 +103,7 @@ hs_err_pid*.log
 .mypy_cache/
 .DS_Store
 Thumbs.db
+
+# Rust Workspace & Cross-Compiled Android NDK Libraries
+target/
+android/app/src/main/jniLibs/

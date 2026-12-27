@@ -1,0 +1,24 @@
+[package]
+name = "storm-connect-relay"
+version.workspace = true
+edition.workspace = true
+description = "STORM CONNECT Pure-Rust Zero-Knowledge WebSocket Relay & UDP Hole-Punching Signaling Server"
+
+[lib]
+name = "storm_connect_relay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "storm-connect-relay"
+path = "src/main.rs"
+
+[dependencies]
+storm-connect-protocol = { path = "../storm-connect-protocol" }
+tokio = { version = "1.45", features = ["full"] }
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+rand = "0.9"
+anyhow = "1.0"

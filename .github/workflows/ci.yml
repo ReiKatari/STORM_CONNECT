@@ -7,20 +7,33 @@ on:
     branches: [ main ]
 
 jobs:
-  dotnet-windows:
+  rust-windows:
     runs-on: windows-latest
     env:
       STORM_QA_SILENT_BG: "1"
-      STORM_TEST_HEADLESS: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - name: Restore and build solution
-        run: dotnet build "STORM CONNECT.sln" -c Release -m:4
-      - name: Run deterministic .NET tests
-        run: dotnet test "tests/StormConnect.Tests/StormConnect.Tests.csproj" -c Release --no-build --filter "Category!=ExternalPublicBroker" --verbosity normal
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check WebUI JavaScript syntax
+        run: |
+          node --check ui/i18n.js
+          node --check ui/guide.js
+          node --check ui/app.js
+          node --check ui/storm_uniform_icon_grid.js
+      - name: Run Pure-Rust workspace tests
+        run: cargo test --workspace --jobs 3
+      - name: Build release binaries
+        run: cargo build --release --bin storm_connect --bin storm-connect-relay --jobs 3
+
+  rust-relay-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test protocol and relay on Linux
+        run: cargo test -p storm-connect-protocol -p storm-connect-relay --jobs 3
+      - name: Build Linux relay release binary
+        run: cargo build --release -p storm-connect-relay --jobs 3
 
   android-tests:
     runs-on: ubuntu-latest

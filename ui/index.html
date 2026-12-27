@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>STORM CONNECT</title>
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <link rel="stylesheet" href="/ui/fonts.css" />
+  <link rel="stylesheet" href="/ui/styles.css" />
+</head>
+<body class="theme-midnight">
+  <!-- 8-edge frameless resize grips (Windows Desktop) -->
+  <div class="resize-grip grip-n" data-resize="n"></div>
+  <div class="resize-grip grip-s" data-resize="s"></div>
+  <div class="resize-grip grip-e" data-resize="e"></div>
+  <div class="resize-grip grip-w" data-resize="w"></div>
+  <div class="resize-grip grip-ne" data-resize="ne"></div>
+  <div class="resize-grip grip-nw" data-resize="nw"></div>
+  <div class="resize-grip grip-se" data-resize="se"></div>
+  <div class="resize-grip grip-sw" data-resize="sw"></div>
+
+  <div class="app-shell">
+    <!-- Canonical Titlebar (Law 58: Hamburger sidebar toggle FIRST) -->
+    <header class="titlebar">
+      <div class="titlebar-left">
+        <button class="tb-icon-btn" id="btnToggleSidebar" type="button" title="Toggle Sidebar" aria-label="Toggle Sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+        <img class="title-icon" src="/icon.png" alt="STORM CONNECT" />
+        <span class="title-text"><span class="brand-storm">STORM</span> CONNECT</span>
+        <span class="live-pill">
+          <span class="pulse-dot" id="liveDot"></span>
+          <span id="liveStatusText">READY</span>
+        </span>
+        <button class="update-pill-btn hidden" id="btnUpdatePill" type="button"></button>
+      </div>
+      <div class="titlebar-drag" id="titlebarDrag"></div>
+      <div class="titlebar-quick">
+        <button class="tb-icon-btn" id="btnTopGuide" type="button" title="Guide">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/></svg>
+        </button>
+        <button class="tb-icon-btn" id="btnTopSettings" type="button" title="Settings">
+          <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.30" stroke="var(--ico-cyan)"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.1H21a2 2 0 1 1 0 4h-.09c-.65.08-1.16.5-1.51 1.1z" stroke="var(--ico-violet)"/></svg>
+        </button>
+      </div>
+      <div class="win-controls" id="winControls">
+        <button class="win-btn" id="btnWinMin" type="button" aria-label="Minimize">
+          <svg viewBox="0 0 12 12"><line x1="1" y1="6" x2="11" y2="6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+        <button class="win-btn" id="btnWinMax" type="button" aria-label="Maximize">
+          <svg viewBox="0 0 12 12"><rect x="1.8" y="1.8" width="8.4" height="8.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+        </button>
+        <button class="win-btn close" id="btnWinClose" type="button" aria-label="Close">
+          <svg viewBox="0 0 12 12"><path d="M2.2 2.2L9.8 9.8M9.8 2.2L2.2 9.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand-hero">
+          <img src="/icon.png" alt="STORM CONNECT" />
+          <div>
+            <div class="brand-name"><span class="brand-storm">STORM</span> CONNECT</div>
+            <div class="brand-sub" data-i18n="AppSubtitle">Pure-Rust Remote Desktop</div>
+          </div>
+        </div>
+
+        <button class="nav-pill active" data-view="dashboard" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-violet)" fill-opacity="0.24" stroke="var(--ico-violet)"/></svg></span>
+          <span class="nav-label" data-i18n="NavConnect">Connect</span>
+        </button>
+        <button class="nav-pill" data-view="viewer" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg></span>
+          <span class="nav-label" data-i18n="NavSession">Remote Session</span>
+          <span class="nav-badge hidden" id="viewerLiveBadge">LIVE</span>
+        </button>
+        <button class="nav-pill" data-view="files" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/></svg></span>
+          <span class="nav-label" data-i18n="NavFiles">File Manager</span>
+        </button>
+        <button class="nav-pill" data-view="addressbook" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="var(--ico-emerald)"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/></svg></span>
+          <span class="nav-label" data-i18n="NavAddressBook">Address Book</span>
+        </button>
+        <button class="nav-pill" data-view="network" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-cyan)" fill-opacity="0.18" stroke="var(--ico-cyan)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-teal)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-indigo)"/></svg></span>
+          <span class="nav-label" data-i18n="NavNetwork">Network & Relay</span>
+        </button>
+        <button class="nav-pill" data-view="guide" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" fill="var(--ico-teal)" fill-opacity="0.24" stroke="var(--ico-teal)"/></svg></span>
+          <span class="nav-label" data-i18n="NavGuide">Guide</span>
+        </button>
+        <button class="nav-pill" data-view="settings" type="button">
+          <span class="ico"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83" stroke="var(--ico-pink)"/></svg></span>
+          <span class="nav-label" data-i18n="NavSettings">Settings</span>
+        </button>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-status-card hv-facet-field">
+            <div class="sidebar-status-row"><span class="hv-field-label">Storm ID</span><strong class="tabular" id="statStormId">-</strong></div>
+            <div class="sidebar-status-row"><span class="hv-field-label">Engine</span><strong id="statEngine">Rust</strong></div>
+            <div class="sidebar-status-row"><span class="hv-field-label">RAM / CPU</span><strong class="tabular" id="statHw">-</strong></div>
+            <div class="sidebar-status-row"><span class="hv-field-label">Relay</span><strong id="statRelay">-</strong></div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="content">
+        <!-- 1. DASHBOARD / CONNECT -->
+        <section class="view-pane" id="view-dashboard">
+          <div class="view-header">
+            <div>
+              <div class="view-title" data-i18n="NavConnect">Connect</div>
+              <div class="view-sub" data-i18n="AppSubtitle">Pure-Rust Remote Desktop & Zero-Knowledge Mesh</div>
+            </div>
+            <div class="toolbar">
+              <button class="btn-3d emerald sm" id="btnDashScanLan" type="button" data-i18n="ScanLan">Scan LAN</button>
+              <button class="btn-3d sm" id="btnDashNewDevice" type="button" data-i18n="AddDevice">Add Device</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- Remote Connect Card -->
+            <div class="hv-card hv-facet-field">
+              <div class="card-head">
+                <span class="card-title" data-i18n="RemoteControlTitle">Connect to Remote Device</span>
+                <span class="pill-tag">ECDH P-256 + AES-256-GCM</span>
+              </div>
+              <div class="field-group">
+                <label class="hv-field-label" for="inpTarget" data-i18n="TargetLabel">Storm ID, IP:Port, or SC1 Invite Code</label>
+                <input class="hv-input hv-facet-field" id="inpTarget" type="text" placeholder="123 456 789 / 192.168.1.50:7440 / SC1-..." />
+              </div>
+              <div class="field-row">
+                <div class="field-group grow">
+                  <label class="hv-field-label" for="inpPinOrPass" data-i18n="PinOrPasswordLabel">Session PIN or Password (optional)</label>
+                  <input class="hv-input hv-facet-field" id="inpPinOrPass" type="password" placeholder="6-digit PIN or unattended password" />
+                </div>
+                <label class="hv-check-wrap">
+                  <input type="checkbox" id="chkUnattended" />
+                  <span class="hv-field-label" data-i18n="UnattendedMode">Unattended</span>
+                </label>
+              </div>
+              <div class="toolbar mt-10">
+                <button class="btn-3d primary" id="btnConnectNow" type="button" data-i18n="ConnectBtn">Connect</button>
+                <button class="btn-3d danger hidden" id="btnDisconnectDash" type="button" data-i18n="DisconnectBtn">Disconnect</button>
+                <button class="btn-3d emerald hidden" id="btnOpenViewerDash" type="button" data-i18n="NavSession">Open Session</button>
+              </div>
+              <div class="status-line mt-8" id="dashClientStatus">Ready to connect</div>
+            </div>
+
+            <!-- Local Host Card (Windows Host; compact info on Android) -->
+            <div class="hv-card hv-facet-field" id="cardHostPanel">
+              <div class="card-head">
+                <span class="card-title" data-i18n="ThisDeviceTitle">This Device (Host)</span>
+                <span class="pill-tag" id="hostRunningPill">HOST READY</span>
+              </div>
+              <div class="host-id-box hv-facet-field">
+                <div>
+                  <div class="hv-field-label">Storm ID</div>
+                  <div class="big-code tabular" id="lblHostStormId">000 000 000</div>
+                </div>
+                <button class="btn-3d sm" id="btnCopyStormId" type="button" data-i18n="CopyStormId">Copy ID</button>
+              </div>
+              <div class="host-id-box hv-facet-field mt-8" id="hostPinRow">
+                <div>
+                  <div class="hv-field-label" data-i18n="TempPinLabel">Temporary PIN</div>
+                  <div class="big-code tabular" id="lblHostPin">------</div>
+                </div>
+                <div class="toolbar">
+                  <button class="btn-3d sm" id="btnCopyPin" type="button" data-i18n="CopyPin">Copy PIN</button>
+                  <button class="btn-3d amber sm" id="btnRegenPin" type="button" data-i18n="RegeneratePin">New PIN</button>
+                </div>
+              </div>
+              <div class="toolbar mt-10" id="hostActionsRow">
+                <button class="btn-3d primary sm" id="btnCopyInvite" type="button" data-i18n="CopyInvite">Copy Invite</button>
+                <button class="btn-3d sm" id="btnToggleHost" type="button" data-i18n="StopHost">Stop Host</button>
+                <span class="muted-meta" id="lblHostMeta">LAN: - | Mesh: -</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- LAN Discovered Peers -->
+          <div class="hv-card hv-facet-field mt-12">
+            <div class="card-head">
+              <span class="card-title" data-i18n="LanPeersTitle">Discovered LAN Devices</span>
+              <span class="muted-meta" id="lblLanCount">0</span>
+            </div>
+            <div class="device-grid" id="lanPeersGrid"></div>
+          </div>
+        </section>
+
+        <!-- 2. REMOTE SESSION VIEWER -->
+        <section class="view-pane hidden" id="view-viewer">
+          <div class="viewer-toolbar hv-facet-field">
+            <div class="toolbar">
+              <strong id="lblViewerPeer">Not connected</strong>
+              <span class="pill-tag" id="lblViewerSas">SAS: -</span>
+              <span class="pill-tag tabular" id="lblViewerTelemetry">0 FPS | 0 ms | 0 kbps</span>
+            </div>
+            <div class="toolbar">
+              <select class="hv-select hv-facet-field" id="selMonitor" title="Monitor"></select>
+              <select class="hv-select hv-facet-field" id="selQuality" title="Quality">
+                <option value="85">Quality 85%</option>
+                <option value="72" selected>Quality 72%</option>
+                <option value="55">Quality 55%</option>
+                <option value="38">Quality 38%</option>
+              </select>
+              <button class="btn-3d sm" id="btnZoomFit" type="button" data-i18n="FitMode">Fit</button>
+              <button class="btn-3d sm" id="btnZoom100" type="button" data-i18n="ActualSize">1:1</button>
+              <button class="btn-3d sm" id="btnZoomPlus" type="button">+</button>
+              <button class="btn-3d sm" id="btnZoomMinus" type="button">-</button>
+              <button class="btn-3d sm" id="btnActKeyFrame" type="button">Keyframe</button>
+              <button class="btn-3d amber sm" id="btnActTaskMgr" type="button">Task Manager</button>
+              <button class="btn-3d amber sm" id="btnActLock" type="button">Lock</button>
+              <button class="btn-3d sm" id="btnActAltTab" type="button">Alt+Tab</button>
+              <button class="btn-3d sm" id="btnActNextMon" type="button">Next Monitor</button>
+              <button class="btn-3d sm" id="btnToggleChat" type="button">Chat</button>
+              <button class="btn-3d sm" id="btnFullscreen" type="button" data-i18n="FullscreenToggle">Fullscreen</button>
+              <button class="btn-3d danger sm" id="btnViewerDisconnect" type="button" data-i18n="DisconnectBtn">Disconnect</button>
+            </div>
+          </div>
+
+          <div class="viewer-stage-wrap">
+            <div class="viewer-canvas-host" id="viewerCanvasHost" tabindex="0">
+              <canvas id="remoteCanvas" width="1280" height="720"></canvas>
+              <div class="viewer-empty" id="viewerEmptyOverlay">
+                <h3 data-i18n="NavSession">Remote Session</h3>
+                <p id="viewerOverlayMsg">Connect to a device from the Connect tab to start live control.</p>
+              </div>
+            </div>
+
+            <aside class="chat-drawer hv-facet-field hidden" id="chatDrawer">
+              <div class="card-head">
+                <span class="card-title">Session Chat & Clipboard</span>
+                <button class="btn-3d sm" id="btnCloseChat" type="button">X</button>
+              </div>
+              <div class="chat-messages" id="chatMessages"></div>
+              <div class="chat-input-row">
+                <input class="hv-input hv-facet-field" id="inpChatMsg" type="text" placeholder="Type a message..." />
+                <button class="btn-3d primary sm" id="btnSendChat" type="button">Send</button>
+              </div>
+              <div class="chat-input-row mt-6">
+                <input class="hv-input hv-facet-field" id="inpClipText" type="text" placeholder="Send clipboard text to host..." />
+                <button class="btn-3d emerald sm" id="btnSendClip" type="button">Push</button>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3. DUAL-PANE FILE MANAGER + LIVE DRAG-AND-DROP (Law 71) -->
+        <section class="view-pane hidden" id="view-files">
+          <div class="view-header">
+            <div>
+              <div class="view-title" data-i18n="NavFiles">File Manager</div>
+              <div class="view-sub" data-i18n="DropUploadHint">Drop files here to upload directly to the remote folder</div>
+            </div>
+            <div class="toolbar">
+              <button class="btn-3d primary sm" id="btnPickUpload" type="button">Upload Files...</button>
+              <button class="btn-3d sm" id="btnRefreshFiles" type="button">Refresh</button>
+            </div>
+          </div>
+
+          <div class="transfer-bar hv-facet-field hidden" id="transferBar">
+            <div class="transfer-bar-text" id="transferText">Transferring...</div>
+            <div class="progress-track"><div class="progress-fill" id="transferFill"></div></div>
+          </div>
+
+          <div class="grid-2 files-split">
+            <!-- Local Pane -->
+            <div class="hv-card hv-facet-field pane-col">
+              <div class="card-head">
+                <span class="card-title">Local Files</span>
+                <div class="toolbar">
+                  <button class="btn-3d sm" id="btnLocalUp" type="button">Up</button>
+                  <button class="btn-3d sm" id="btnLocalMkdir" type="button">New Folder</button>
+                </div>
+              </div>
+              <input class="hv-input hv-facet-field mb-8" id="inpLocalPath" type="text" placeholder="Path..." />
+              <div class="file-list" id="localFileList"></div>
+            </div>
+
+            <!-- Remote Pane + Dropzone -->
+            <div class="hv-card hv-facet-field pane-col drop-target" id="remoteDropZone">
+              <div class="card-head">
+                <span class="card-title">Remote Files (SHA-256 Verified)</span>
+                <div class="toolbar">
+                  <button class="btn-3d sm" id="btnRemoteUp" type="button">Up</button>
+                  <button class="btn-3d sm" id="btnRemoteMkdir" type="button">New Folder</button>
+                </div>
+              </div>
+              <input class="hv-input hv-facet-field mb-8" id="inpRemotePath" type="text" placeholder="Remote path..." />
+              <div class="file-list" id="remoteFileList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. ADDRESS BOOK -->
+        <section class="view-pane hidden" id="view-addressbook">
+          <div class="view-header">
+            <div>
+              <div class="view-title" data-i18n="NavAddressBook">Address Book</div>
+              <div class="view-sub">Saved hosts, Wake-on-LAN, and DPAPI-protected unattended credentials</div>
+            </div>
+            <div class="toolbar">
+              <input class="hv-input hv-facet-field" id="inpBookSearch" type="text" placeholder="Search devices..." />
+              <button class="btn-3d primary sm" id="btnAddDevice" type="button" data-i18n="AddDevice">Add Device</button>
+            </div>
+          </div>
+          <div class="device-grid" id="addressBookGrid"></div>
+        </section>
+
+        <!-- 5. NETWORK, RELAY & DIAGNOSTICS -->
+        <section class="view-pane hidden" id="view-network">
+          <div class="view-header">
+            <div>
+              <div class="view-title" data-i18n="NavNetwork">Network & Relay</div>
+              <div class="view-sub">STUN, NAT-PMP, SC1 Invite Codes, Zero-Knowledge Relay & Embedded Rust Relay Hub</div>
+            </div>
+            <div class="toolbar">
+              <button class="btn-3d primary sm" id="btnProbeNet" type="button">Run Network Diagnostics</button>
+              <button class="btn-3d emerald sm" id="btnRefreshInvite" type="button">Refresh SC1 Invite</button>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="hv-card hv-facet-field">
+              <div class="card-head"><span class="card-title">Relay & Transport Configuration</span></div>
+              <div class="field-group">
+                <label class="hv-field-label" for="inpRelayUrl">Relay WebSocket URL</label>
+                <input class="hv-input hv-facet-field" id="inpRelayUrl" type="text" />
+              </div>
+              <div class="field-row">
+                <div class="field-group grow">
+                  <label class="hv-field-label" for="inpDirectPort">Direct TCP Port</label>
+                  <input class="hv-input hv-facet-field" id="inpDirectPort" type="number" min="1024" max="65535" />
+                </div>
+                <div class="field-group grow">
+                  <label class="hv-field-label" for="inpUdpPort">UDP Signaling Port</label>
+                  <input class="hv-input hv-facet-field" id="inpUdpPort" type="number" min="1024" max="65535" />
+                </div>
+              </div>
+              <label class="hv-check-row"><input type="checkbox" id="chkRelayFallback" /><span class="hv-field-label">Enable Relay + Serverless MQTT-WSS Mesh fallback</span></label>
+              <label class="hv-check-row"><input type="checkbox" id="chkLanDiscovery" /><span class="hv-field-label">Enable LAN UDP Discovery (:7445)</span></label>
+              <label class="hv-check-row"><input type="checkbox" id="chkEmbeddedRelay" /><span class="hv-field-label">Run Embedded Pure-Rust Relay Hub on this PC (:7443 / :7444)</span></label>
+              <div class="toolbar mt-10">
+                <button class="btn-3d primary sm" id="btnSaveNetCfg" type="button">Save Network Settings</button>
+              </div>
+            </div>
+            <div class="hv-card hv-facet-field">
+              <div class="card-head"><span class="card-title">Live NAT & Endpoint Telemetry</span></div>
+              <div class="kv-list" id="netDiagList"></div>
+              <div class="field-group mt-10">
+                <label class="hv-field-label" for="txtInviteCode">SC1 Direct + Mesh Invite Code</label>
+                <textarea class="hv-input hv-facet-field" id="txtInviteCode" rows="3" readonly></textarea>
+              </div>
+              <div class="toolbar mt-8">
+                <button class="btn-3d sm" id="btnCopyInviteNet" type="button" data-i18n="CopyInvite">Copy Invite</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. SEARCHABLE GUIDE -->
+        <section class="view-pane hidden" id="view-guide">
+          <div class="view-header">
+            <div>
+              <div class="view-title" data-i18n="NavGuide">Guide</div>
+              <div class="view-sub">Documentation, security model, shortcuts, and troubleshooting</div>
+            </div>
+            <div class="toolbar">
+              <input class="hv-input hv-facet-field" id="inpGuideSearch" type="search" data-i18n-placeholder="GuideSearchPlaceholder" placeholder="Search topics..." />
+            </div>
+          </div>
+          <div class="guide-grid" id="guideCards"></div>
+        </section>
+
+        <!-- 7. SETTINGS (4 Canonical Tabs: Appearance, System, Backup, About) -->
+        <section class="view-pane hidden" id="view-settings">
+          <div class="view-header">
+            <div>
+              <div class="view-title" data-i18n="NavSettings">Settings</div>
+              <div class="view-sub">STORM HYPER VELVET 2.0.0 Ecosystem Appearance, Security & Backup</div>
+            </div>
+          </div>
+
+          <div class="subtabs hv-facet-field" id="settingsSubtabs">
+            <button class="subtab-btn active" data-subtab="appearance" type="button" data-i18n="TabAppearance">Appearance</button>
+            <button class="subtab-btn" data-subtab="system" type="button" data-i18n="TabSystem">System</button>
+            <button class="subtab-btn" data-subtab="backup" type="button" data-i18n="TabBackup">Backup & Logs</button>
+            <button class="subtab-btn" data-subtab="about" type="button" data-i18n="TabAbout">About</button>
+          </div>
+
+          <!-- Subtab 1: Appearance -->
+          <div class="subtab-pane" id="subtab-appearance">
+            <div class="grid-2">
+              <div class="hv-card hv-facet-field">
+                <div class="field-group">
+                  <label class="hv-field-label">Theme (9 Canonical STORM Themes)</label>
+                  <div class="theme-grid" id="themeSwatches"></div>
+                </div>
+                <div class="field-group mt-10">
+                  <label class="hv-field-label">Accent Color (13 WCAG AA Harmonized Jewels)</label>
+                  <div class="accent-grid" id="accentSwatches"></div>
+                </div>
+                <div class="field-row mt-10">
+                  <div class="field-group grow">
+                    <label class="hv-field-label" for="selFont">Typography (11 Embedded Fonts)</label>
+                    <select class="hv-select hv-facet-field" id="selFont"></select>
+                  </div>
+                  <div class="field-group grow">
+                    <label class="hv-field-label" for="selLanguage">Language (16 + RTL)</label>
+                    <select class="hv-select hv-facet-field" id="selLanguage"></select>
+                  </div>
+                </div>
+                <div class="field-row mt-8">
+                  <div class="field-group grow">
+                    <label class="hv-field-label" for="selUiScale" data-i18n="UiScaleLabel">Interface Scale</label>
+                    <select class="hv-select hv-facet-field" id="selUiScale">
+                      <option value="auto">Auto (100%)</option>
+                      <option value="75">75%</option>
+                      <option value="90">90%</option>
+                      <option value="100">100%</option>
+                      <option value="110">110%</option>
+                      <option value="125">125%</option>
+                      <option value="150">150%</option>
+                      <option value="175">175%</option>
+                      <option value="200">200%</option>
+                    </select>
+                  </div>
+                  <label class="hv-check-wrap">
+                    <input type="checkbox" id="chkReducedMotion" />
+                    <span class="hv-field-label" data-i18n="ReducedMotionLabel">Reduce Animations</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Live #appearancePreview -->
+              <div class="hv-card hv-facet-field" id="appearancePreview">
+                <div class="card-head">
+                  <span class="card-title" data-i18n="LivePreviewTitle">Live Theme & Typography Preview</span>
+                  <span class="pill-tag">WCAG AA >= 4.5:1</span>
+                </div>
+                <p class="preview-sample">STORM HYPER VELVET 2.0.0 - Crisp 1px beveled fields, bold labels, zero glare, and harmonized white-text jewel actions.</p>
+                <div class="toolbar mt-10">
+                  <button class="btn-3d primary sm" type="button" data-i18n="LivePreviewBtnPrimary">Connect Now</button>
+                  <button class="btn-3d emerald sm" type="button" data-i18n="LivePreviewBtnEmerald">Transfer Ready</button>
+                  <button class="btn-3d amber sm" type="button" data-i18n="LivePreviewBtnAmber">Pending Auth</button>
+                  <button class="btn-3d danger sm" type="button" data-i18n="LivePreviewBtnDanger">Disconnect</button>
+                </div>
+                <div class="preview-icons-row mt-12">
+                  <span class="ico-chip" style="color:var(--ico-violet)">violet</span>
+                  <span class="ico-chip" style="color:var(--ico-indigo)">indigo</span>
+                  <span class="ico-chip" style="color:var(--ico-sky)">sky</span>
+                  <span class="ico-chip" style="color:var(--ico-cyan)">cyan</span>
+                  <span class="ico-chip" style="color:var(--ico-teal)">teal</span>
+                  <span class="ico-chip" style="color:var(--ico-emerald)">emerald</span>
+                  <span class="ico-chip" style="color:var(--ico-lime)">lime</span>
+                  <span class="ico-chip" style="color:var(--ico-amber)">amber</span>
+                  <span class="ico-chip" style="color:var(--ico-orange)">orange</span>
+                  <span class="ico-chip" style="color:var(--ico-rose)">rose</span>
+                  <span class="ico-chip" style="color:var(--ico-pink)">pink</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Subtab 2: System & Security -->
+          <div class="subtab-pane hidden" id="subtab-system">
+            <div class="grid-2">
+              <div class="hv-card hv-facet-field">
+                <div class="card-head"><span class="card-title">General & Application</span></div>
+                <div class="field-group">
+                  <label class="hv-field-label" for="inpDeviceName">Device Display Name</label>
+                  <input class="hv-input hv-facet-field" id="inpDeviceName" type="text" />
+                </div>
+                <div class="field-group">
+                  <label class="hv-field-label" for="inpDownloadDir">Downloads Folder</label>
+                  <div class="field-row">
+                    <input class="hv-input hv-facet-field grow" id="inpDownloadDir" type="text" />
+                    <button class="btn-3d sm" id="btnPickDownloadDir" type="button">Browse</button>
+                  </div>
+                </div>
+                <label class="hv-check-row"><input type="checkbox" id="chkCloseToTray" /><span class="hv-field-label" data-i18n="CloseToTrayLabel">Minimize to tray on close [X]</span></label>
+                <label class="hv-check-row"><input type="checkbox" id="chkSyncEco" /><span class="hv-field-label" data-i18n="SyncEcoLabel">Sync ecosystem profile (%AppData%\STORM\ecosystem_profile.json)</span></label>
+                <label class="hv-check-row"><input type="checkbox" id="chkLowRam" /><span class="hv-field-label" data-i18n="LowRamLabel">Low-RAM optimized streaming</span></label>
+                <div class="toolbar mt-10">
+                  <button class="btn-3d primary sm" id="btnSaveGeneral" type="button">Save General Settings</button>
+                </div>
+              </div>
+
+              <div class="hv-card hv-facet-field">
+                <div class="card-head"><span class="card-title">Host Security & Permissions</span></div>
+                <label class="hv-check-row"><input type="checkbox" id="chkAllowPinConsent" /><span class="hv-field-label">Allow PIN & interactive user consent</span></label>
+                <label class="hv-check-row"><input type="checkbox" id="chkAllowUnattended" /><span class="hv-field-label">Allow Unattended Access (PBKDF2-HMAC-SHA256)</span></label>
+                <div class="field-row mt-6">
+                  <input class="hv-input hv-facet-field grow" id="inpNewUnattendedPw" type="password" placeholder="Set new unattended password..." />
+                  <button class="btn-3d emerald sm" id="btnSetUnattendedPw" type="button">Set Password</button>
+                  <button class="btn-3d danger sm" id="btnClearUnattendedPw" type="button">Clear</button>
+                </div>
+                <div class="field-group mt-10">
+                  <label class="hv-field-label">Default Incoming Permissions</label>
+                  <div class="perm-grid">
+                    <label class="hv-check-row"><input type="checkbox" id="permControl" /><span>Mouse & Keyboard</span></label>
+                    <label class="hv-check-row"><input type="checkbox" id="permClipboard" /><span>Clipboard Sync</span></label>
+                    <label class="hv-check-row"><input type="checkbox" id="permFiles" /><span>File Transfer</span></label>
+                    <label class="hv-check-row"><input type="checkbox" id="permActions" /><span>System Actions</span></label>
+                  </div>
+                </div>
+                <div class="toolbar mt-10">
+                  <button class="btn-3d primary sm" id="btnSaveSecurity" type="button">Save Security Settings</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Subtab 3: Backup & Audit Log -->
+          <div class="subtab-pane hidden" id="subtab-backup">
+            <div class="grid-2">
+              <div class="hv-card hv-facet-field">
+                <div class="card-head"><span class="card-title">JSON Backup (Secrets Excluded)</span></div>
+                <textarea class="hv-input hv-facet-field" id="txtBackupJson" rows="10" placeholder="Click Export to generate sanitized storm.connect.backup/1 JSON, or paste JSON here to import..."></textarea>
+                <div class="toolbar mt-10">
+                  <button class="btn-3d primary sm" id="btnExportBackup" type="button">Export JSON</button>
+                  <button class="btn-3d emerald sm" id="btnImportBackup" type="button">Import JSON</button>
+                </div>
+              </div>
+              <div class="hv-card hv-facet-field">
+                <div class="card-head"><span class="card-title">Security Audit Log</span></div>
+                <div class="audit-list" id="auditLogList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Subtab 4: 3-Block About + Updates -->
+          <div class="subtab-pane hidden" id="subtab-about">
+            <div class="about-hero hv-card hv-facet-field">
+              <img src="/icon.png" alt="STORM CONNECT" class="about-logo" />
+              <div>
+                <h2 class="about-title"><span class="brand-storm">STORM</span> CONNECT <span id="lblAboutVersion">2.0.0</span></h2>
+                <p class="about-sub" data-i18n="EngineStack">Pure Rust Core + DXGI/Win32 + WebView2 / Android JNI</p>
+                <div class="toolbar mt-8">
+                  <button class="btn-3d primary sm" id="btnCheckUpdates" type="button" data-i18n="CheckUpdatesNow">Check Updates</button>
+                  <button class="btn-3d sm" id="btnOpenSgw" type="button">STORM GAMES WORLD</button>
+                  <button class="btn-3d sm" id="btnOpenGithub" type="button">GitHub</button>
+                </div>
+              </div>
+            </div>
+            <div class="grid-3 mt-12">
+              <div class="hv-card hv-facet-field">
+                <div class="card-title" data-i18n="AboutArchitecture">Architecture</div>
+                <p class="muted-body">100% Pure-Rust protocol, crypto, relay, Windows DXGI/Win32 host, and unified Android JNI shared core.</p>
+              </div>
+              <div class="hv-card hv-facet-field">
+                <div class="card-title" data-i18n="AboutDesignSystem">Design System</div>
+                <p class="muted-body" data-i18n="AboutDesignDesc">STORM HYPER VELVET 2.0.0 - 9 themes, 13 WCAG AA accents, 11 offline fonts, Law 61 multi-color icons, 16 languages + RTL.</p>
+              </div>
+              <div class="hv-card hv-facet-field">
+                <div class="card-title" data-i18n="AboutSecurity">Security & Privacy</div>
+                <p class="muted-body" data-i18n="AboutSecurityDesc">End-to-end ECDH P-256 + HKDF-SHA256 + AES-256-GCM with 64-packet replay guard, SAS verification and Zero-Knowledge Relay.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- 3-Zone Canonical 28px Statusbar -->
+    <footer class="statusbar">
+      <div class="sb-left"><span id="sbStatus">STORM CONNECT 2.0.0 Ready</span></div>
+      <div class="sb-center"><span id="sbSession">Idle</span></div>
+      <div class="sb-right"><span class="tabular" id="sbVersion">2.0.0 | Pure Rust</span></div>
+    </footer>
+  </div>
+
+  <!-- MODAL 1: Incoming Consent Prompt -->
+  <div class="modal-backdrop hidden" id="modalConsent">
+    <div class="modal-card hv-facet-field">
+      <div class="card-title">Incoming Connection Request</div>
+      <p id="consentDetails" class="mt-8"></p>
+      <div class="pill-tag mt-6" id="consentSas">SAS: -</div>
+      <div class="toolbar mt-12">
+        <button class="btn-3d emerald" id="btnConsentAccept" type="button">Accept</button>
+        <button class="btn-3d danger" id="btnConsentDecline" type="button">Decline</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Outgoing Auth Prompt -->
+  <div class="modal-backdrop hidden" id="modalAuth">
+    <div class="modal-card hv-facet-field">
+      <div class="card-title">Remote Authentication Required</div>
+      <div class="field-group mt-10">
+        <label class="hv-field-label" for="inpModalSecret">Enter 6-digit PIN or Unattended Password (leave empty to request host consent)</label>
+        <input class="hv-input hv-facet-field" id="inpModalSecret" type="password" />
+      </div>
+      <label class="hv-check-row"><input type="checkbox" id="chkModalUnattended" /><span class="hv-field-label">Use Unattended Password</span></label>
+      <div class="toolbar mt-12">
+        <button class="btn-3d primary" id="btnAuthSubmit" type="button">Authenticate</button>
+        <button class="btn-3d sm" id="btnAuthCancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Add / Edit Device -->
+  <div class="modal-backdrop hidden" id="modalDevice">
+    <div class="modal-card hv-facet-field">
+      <div class="card-title" id="modalDeviceTitle">Add Device</div>
+      <input type="hidden" id="devId" />
+      <div class="field-group mt-8"><label class="hv-field-label" for="devName">Name</label><input class="hv-input hv-facet-field" id="devName" type="text" /></div>
+      <div class="field-row">
+        <div class="field-group grow"><label class="hv-field-label" for="devStormId">Storm ID</label><input class="hv-input hv-facet-field" id="devStormId" type="text" /></div>
+        <div class="field-group grow"><label class="hv-field-label" for="devHost">Direct IP / Host</label><input class="hv-input hv-facet-field" id="devHost" type="text" /></div>
+      </div>
+      <div class="field-row">
+        <div class="field-group grow"><label class="hv-field-label" for="devPort">Port</label><input class="hv-input hv-facet-field" id="devPort" type="number" value="7440" /></div>
+        <div class="field-group grow"><label class="hv-field-label" for="devMac">MAC (Wake-on-LAN)</label><input class="hv-input hv-facet-field" id="devMac" type="text" placeholder="AA:BB:CC:DD:EE:FF" /></div>
+      </div>
+      <div class="field-group"><label class="hv-field-label" for="devPass">Saved Unattended Password (DPAPI encrypted)</label><input class="hv-input hv-facet-field" id="devPass" type="password" /></div>
+      <div class="field-group"><label class="hv-field-label" for="devNotes">Notes</label><input class="hv-input hv-facet-field" id="devNotes" type="text" /></div>
+      <div class="toolbar mt-12">
+        <button class="btn-3d primary" id="btnSaveDevice" type="button">Save</button>
+        <button class="btn-3d sm" id="btnCancelDevice" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Update Dialog (560px) -->
+  <div class="modal-backdrop hidden" id="modalUpdate">
+    <div class="modal-card modal-560 hv-facet-field">
+      <div class="card-title" id="updateModalTitle">STORM CONNECT Update</div>
+      <div class="pill-tag mt-6" id="updateVersionBadge">-</div>
+      <pre class="update-notes hv-facet-field mt-8" id="updateNotesPre"></pre>
+      <div class="progress-track mt-8 hidden" id="updateProgressWrap"><div class="progress-fill" id="updateProgressFill"></div></div>
+      <div class="toolbar mt-12">
+        <button class="btn-3d emerald" id="btnDownloadUpdate" type="button" data-i18n="DownloadAndInstall">Download & Install</button>
+        <button class="btn-3d sm" id="btnUpdateOpenPage" type="button" data-i18n="OpenReleasePage">Open Release Page</button>
+        <button class="btn-3d sm" id="btnCloseUpdate" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/ui/i18n.js"></script>
+  <script src="/ui/storm_uniform_icon_grid.js"></script>
+  <script src="/ui/guide.js"></script>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

@@ -2600,7 +2600,7 @@ namespace StormConnect.Installer
 
         private const string AppDisplayName = "STORM CONNECT";
 
-        private const string AppVersion = "1.5.0";
+        private const string AppVersion = "2.0.0";
 
         private const string AppFolderName = "STORM CONNECT";
 
@@ -4016,6 +4016,37 @@ namespace StormConnect.Installer
 
 
 
+        internal static void LaunchAppDeElevated(string exePath, string workingDir)
+        {
+            try
+            {
+                // Law 71: Launch newly installed app via medium-integrity Explorer shell so Explorer -> WebView2 Drag-and-Drop works without UIPI elevation mismatch
+                var shellType = Type.GetTypeFromProgID("Shell.Application");
+                if (shellType != null)
+                {
+                    dynamic? shell = Activator.CreateInstance(shellType);
+                    if (shell != null)
+                    {
+                        shell.ShellExecute(exePath, "", workingDir, "open", 1);
+                        return;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"\"{exePath}\"",
+                    UseShellExecute = true
+                });
+                return;
+            }
+            catch { }
+            try { Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = workingDir, UseShellExecute = true }); } catch { }
+        }
+
         internal static string GetDefaultStandardPath(string? existing)
 
         {
@@ -5406,7 +5437,7 @@ namespace StormConnect.Installer
 
                 {
 
-                    Process.Start(new ProcessStartInfo { FileName = targetExe, WorkingDirectory = targetDir, UseShellExecute = true });
+                    LaunchAppDeElevated(targetExe, targetDir);
 
                     await Task.Delay(350);
 
@@ -6096,7 +6127,7 @@ namespace StormConnect.Installer
 
                     {
 
-                        try { Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = target, UseShellExecute = true }); } catch { }
+                        InstallerForm.LaunchAppDeElevated(exePath, target);
 
                     }
 
