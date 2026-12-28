@@ -18,6 +18,22 @@
 
 **STORM CONNECT** - высокоскоростная система удаленного рабочего стола, многомониторного управления, сквозной передачи файлов, аудиостриминга и защищенной ретрансляции трафика для Windows и Android в экосистеме STORM. Приложение сочетает нативный захват экрана DXGI Desktop Duplication с потайловым `64x64` delta-сжатием, криптографическую защиту всех каналов связи по схеме ECDH P-256 + HKDF-SHA256 + AES-256-GCM с проверкой кода безопасности SAS (`XXXX-XXXX-XXXX`), умную маршрутизацию от прямых LAN/VPN-туннелей до бессерверной сети MQTT-over-WSS и собственного WSS-ретранслятора `storm-connect-relay`, а также унифицированный интерфейс `STORM HYPER VELVET` с поддержкой 16 языков (включая RTL), 9 тем и нативного Android-клиента.
 
+
+<details>
+<summary><strong>Скриншоты интерфейса</strong></summary>
+
+<p align="center">
+  <img src="assets/screenshots/01_ui.png" alt="Главное окно удаленного доступа STORM CONNECT" width="900"/>
+</p>
+<p align="center">
+  <img src="assets/screenshots/02_ui.png" alt="Рабочее пространство и панель подключений STORM CONNECT" width="900"/>
+</p>
+<p align="center">
+  <img src="assets/screenshots/03_ui.png" alt="Адаптивный интерфейс STORM HYPER VELVET в STORM CONNECT" width="900"/>
+</p>
+
+</details>
+
 ## Происхождение и форки
 
 **STORM CONNECT** создан как независимый высокопроизводительный комплекс удаленного доступа и управления рабочим столом для экосистемы STORM на базе открытых криптографических и сетевых протоколов без привязки к сторонним облачным сервисам. Проект объединяет нативный десктопный клиент и хост на чистом Rust (`tao` + `wry` WebView2), мобильный клиент Android на едином Rust-ядре через JNI (`libstorm_connect_core.so`) и собственный сервер ретрансляции `storm-connect-relay` в едином визуальном стандарте `STORM HYPER VELVET`.
