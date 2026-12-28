@@ -72,13 +72,13 @@
 
 <div>
 
-**Hochgeschwindigkeits-System fuer Multi-Monitor-Remote-Desktop, E2EE-Dateitransfer, Audiostreaming und WSS-Relay fuer Windows und Android.**
+**Hochgeschwindigkeits-System für Multi-Monitor-Remote-Desktop, E2EE-Dateitransfer, Audiostreaming und WSS-Relay für Windows und Android.**
 
 - Multi-Monitor-Erfassung via Native DXGI Desktop Duplication mit 64x64-Delta-Kompression und CPU-Thread-Begrenzung.
-- Ende-zu-Ende-Verschluesselung mit ECDH P-256, HKDF-SHA256, AES-256-GCM und symmetrischem SAS-Sicherheitscode.
-- Intelligentes Routing ueber LAN UDP, VPN, IPv4/IPv6, UPnP/NAT-PMP, STUN, SC1-Einladungscodes, MQTT-over-WSS-Mesh und StormConnect.Relay.
-- Zweispaltiger Dateimanager mit Drag-and-Drop und SHA-256-Pruefung, bidirektionale Zwischenablage, Audiostreaming und Wake-on-LAN.
-- Einheitliche STORM HYPER VELVET Oberflaeche in 16 Sprachen (inkl. RTL), 9 Themes und nativer Android-Client mit Pinch-to-Zoom.
+- Ende-zu-Ende-Verschlüsselung mit ECDH P-256, HKDF-SHA256, AES-256-GCM und symmetrischem SAS-Sicherheitscode.
+- Intelligentes Routing über LAN UDP, VPN, IPv4/IPv6, UPnP/NAT-PMP, STUN, SC1-Einladungscodes, MQTT-over-WSS-Mesh und StormConnect.Relay.
+- Zweispaltiger Dateimanager mit Drag-and-Drop und SHA-256-Prüfung, bidirektionale Zwischenablage, Audiostreaming und Wake-on-LAN.
+- Einheitliche STORM HYPER VELVET Oberfläche in 16 Sprachen (inkl. RTL), 9 Themes und nativer Android-Client mit Pinch-to-Zoom.
 
 Nutzen Sie Setup.exe oder Portable.zip unter Windows, installieren Sie die .apk auf Android und starten Sie StormConnect.Relay per Docker Compose.
 
